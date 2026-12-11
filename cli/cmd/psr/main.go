@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,12 +10,13 @@ import (
 	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/cache"
 	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/codegen"
 	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/manifest"
+	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/publish"
 	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/resolve"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: psr <install|build|clean>")
+		fmt.Fprintln(os.Stderr, "usage: psr <install|build|clean|publish>")
 		os.Exit(1)
 	}
 
@@ -26,6 +28,8 @@ func main() {
 		err = runBuild()
 	case "clean":
 		err = runClean()
+	case "publish":
+		err = runPublish(os.Args[2:])
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
 		os.Exit(1)
@@ -110,5 +114,37 @@ func runClean() error {
 		}
 		fmt.Printf("removed %s\n", outDir)
 	}
+	return nil
+}
+
+const defaultRegistry = "http://localhost:8080"
+
+func runPublish(args []string) error {
+	fs := flag.NewFlagSet("publish", flag.ContinueOnError)
+	registry := fs.String("registry", "", "registry URL (default $PSR_REGISTRY or "+defaultRegistry+")")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	registryURL := *registry
+	if registryURL == "" {
+		registryURL = os.Getenv("PSR_REGISTRY")
+	}
+	if registryURL == "" {
+		registryURL = defaultRegistry
+	}
+
+	m, err := loadManifest()
+	if err != nil {
+		return err
+	}
+	tarball, err := publish.Pack(m)
+	if err != nil {
+		return err
+	}
+	res, err := publish.Publish(context.Background(), registryURL, m, tarball)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("published %s@%s to %s (sha256 %s, %d bytes)\n", res.Name, res.Version, registryURL, res.SHA256, res.Size)
 	return nil
 }

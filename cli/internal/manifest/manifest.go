@@ -18,9 +18,10 @@ type Manifest struct {
 }
 
 type PackageConfig struct {
-	Name     string
-	Version  string
-	ProtoDir string `toml:"proto_dir"`
+	Name        string
+	Version     string
+	Description string
+	ProtoDir    string `toml:"proto_dir"`
 }
 
 type Dependency struct {
@@ -68,14 +69,11 @@ func Load(path string) (*Manifest, error) {
 // (i.e. doesn't map to a Manifest struct field) unless it falls under an explicit
 // allowlist. This catches typo'd keys (e.g. "protodir" instead of "proto_dir") that
 // would otherwise be silently ignored, while still permitting the [toolchain] table
-// (parsed-but-ignored per the v1 spec) and the decorative package.description field.
+// (parsed-but-ignored per the v1 spec).
 func checkUndecodedKeys(md toml.MetaData) error {
 	for _, key := range md.Undecoded() {
 		k := key.String()
 		if k == "toolchain" || strings.HasPrefix(k, "toolchain.") {
-			continue
-		}
-		if k == "package.description" {
 			continue
 		}
 		return fmt.Errorf("unknown key %q", k)
