@@ -18,11 +18,11 @@ Protobuf schemas are often shared across many services and repositories, but the
 ## CLI (`psr`)
 
 A companion CLI, `psr`, resolves protobuf package dependencies declared in a `psr.toml`
-manifest and generates code from them. See [`examples/psr.toml`](examples/psr.toml) for
+manifest, generates code from them, and publishes packages to a registry. See [`examples/psr.toml`](examples/psr.toml) for
 the manifest format and `cli/` for the implementation.
 
-v1 supports local path dependencies only — a registry-backed dependency resolver is
-planned once the registry server exists (see [issue #3](../../issues/3)).
+Dependencies are local paths only for now. A minimal registry server exists (see below),
+but consuming registry dependencies isn't wired up yet (see [issue #3](../../issues/3)).
 
 ```bash
 cd cli
@@ -32,11 +32,41 @@ go build -o psr ./cmd/psr
 psr install   # resolve path dependencies into ~/.cache/psr/packages
 psr build     # install, then generate code per [[generate]] in psr.toml
 psr clean     # remove the local cache and generated output
+psr publish   # pack proto_dir and upload [package] name@version to a registry
+              # (--registry URL, or $PSR_REGISTRY, default http://localhost:8080)
 ```
+
+## Local registry demo
+
+`registry/` contains a minimal registry server (filesystem storage, immutable
+versions). Docker Compose runs it locally, and the `Makefile` wraps the core commands.
+You need Docker, Go and `curl`.
+
+```bash
+make demo     # start the registry, publish examples/demo/greeting, list the result
+make publish  # publish again (fails with "version already published" until you bump version)
+make list     # list packages and their versions
+make down     # stop the registry; published packages persist in a Docker volume
+make reset    # stop and delete all published packages
+make test     # run CLI and registry tests
+make help     # all targets
+```
+
+Registry HTTP API:
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `PUT`  | `/v1/packages/{name}/versions/{version}` | Publish a gzipped tarball of `.proto` files (`X-PSR-Description` header optional). `409` if the version exists. |
+| `GET`  | `/v1/packages` | List package names. |
+| `GET`  | `/v1/packages/{name}/versions` | List versions with metadata (sha256, size, published_at). |
+| `GET`  | `/v1/packages/{name}/versions/{version}` | Download the package tarball. |
+| `GET`  | `/healthz` | Health check. |
+
+Package names may contain `/` (e.g. `acme/greeting`).
 
 ## Status
 
-This project is in early development. The core registry API, storage backend interface, and package format are still being designed. Contributions and design discussions are welcome — see the [issues](../../issues) for ongoing design work.
+This project is in early development. A minimal registry and `psr publish` work end to end locally. The storage backend interface ([#2](../../issues/2)), auth ([#7](../../issues/7)) and package format are still being designed. Contributions and design discussions are welcome — see the [issues](../../issues) for ongoing design work.
 
 ## Contributing
 
