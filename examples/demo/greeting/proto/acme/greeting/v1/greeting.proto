@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package acme.greeting.v1;
+
+option go_package = "github.com/acme/greeting/gen/go/acme/greeting/v1;greetingv1";
+
+// Greeter returns a personalised greeting.
+service Greeter {
+  rpc Greet(GreetRequest) returns (GreetResponse);
+}
+
+message GreetRequest {
+  // Name of the person to greet.
+  string name = 1;
+}
+
+message GreetResponse {
+  string message = 1;
+}

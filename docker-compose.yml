@@ -1,0 +1,12 @@
+services:
+  registry:
+    build: ./registry
+    image: psr-registry:dev
+    ports:
+      - "8080:8080"
+    volumes:
+      - registry-data:/data
+    restart: unless-stopped
+
+volumes:
+  registry-data:
