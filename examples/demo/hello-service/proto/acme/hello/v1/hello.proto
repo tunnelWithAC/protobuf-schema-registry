@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package acme.hello.v1;
+
+// Resolved from the registry package acme/greeting@0.1.0, not from this repo.
+import "acme/greeting/v1/greeting.proto";
+
+option go_package = "github.com/acme/hello-service/gen/go/acme/hello/v1;hellov1";
+
+// HelloService wraps the shared Greeter contract with a batch endpoint.
+service HelloService {
+  rpc GreetMany(GreetManyRequest) returns (GreetManyResponse);
+}
+
+message GreetManyRequest {
+  repeated acme.greeting.v1.GreetRequest requests = 1;
+}
+
+message GreetManyResponse {
+  repeated acme.greeting.v1.GreetResponse responses = 1;
+}

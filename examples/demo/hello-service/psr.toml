@@ -1,0 +1,19 @@
+# Demo consumer: a local contract that imports acme/greeting from the registry.
+# Run `make demo-build` from the repo root (publishes acme/greeting first if needed).
+
+[package]
+name        = "acme/hello-service"
+version     = "0.1.0"
+description = "Demo service contract built against a registry dependency"
+proto_dir   = "proto"
+
+[dependencies]
+# Fetched from the registry (--registry / $PSR_REGISTRY, default http://localhost:8080)
+# and cached under $PSR_CACHE_DIR/acme/greeting/0.1.0 (the Makefile uses ./.psr-cache).
+"acme/greeting" = { version = "0.1.0" }
+
+[[generate]]
+language = "go"
+out      = "gen/go"
+plugins  = ["go"]
+options  = { paths = "source_relative" }
