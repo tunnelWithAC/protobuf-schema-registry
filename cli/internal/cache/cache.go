@@ -21,9 +21,14 @@ func Root() (string, error) {
 	return filepath.Join(userCache, "psr", "packages"), nil
 }
 
-// PackageDir returns the cache directory a dependency named name should be
-// resolved into, given the cache root. "local" reflects that v1 only
-// resolves dependencies from local paths.
+// PackageDir returns the cache directory a local path dependency named name
+// should be resolved into, given the cache root.
 func PackageDir(root, name string) string {
 	return filepath.Join(root, name, "local")
+}
+
+// VersionDir returns the cache directory for a registry dependency pinned to
+// version. Registry versions are immutable, so a complete entry is reused as-is.
+func VersionDir(root, name, version string) string {
+	return filepath.Join(root, name, version)
 }

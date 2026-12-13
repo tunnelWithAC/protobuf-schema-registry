@@ -276,3 +276,40 @@ name = "example-service"
 		t.Fatal("Load() error = nil, want error for dependency with both path and version")
 	}
 }
+
+func TestLoad_AcceptsRegistryDependency(t *testing.T) {
+	dir := t.TempDir()
+	path := writeManifest(t, dir, `
+[dependencies]
+"acme/greeting" = { version = "0.1.0" }
+"acme/billing"  = { version = "2.0.0-rc.1", registry = "https://registry.example.com" }
+`)
+
+	m, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if dep := m.Dependencies["acme/greeting"]; !dep.IsRegistry() || dep.Version != "0.1.0" {
+		t.Errorf("acme/greeting = %+v, want registry dep at 0.1.0", dep)
+	}
+	if dep := m.Dependencies["acme/billing"]; dep.Registry != "https://registry.example.com" {
+		t.Errorf("acme/billing registry = %q", dep.Registry)
+	}
+}
+
+func TestLoad_RejectsBadRegistryDependency(t *testing.T) {
+	cases := map[string]string{
+		"version range":   `"acme/x" = { version = "^1.2.0" }`,
+		"partial version": `"acme/x" = { version = "1.2" }`,
+		"registry only":   `"acme/x" = { registry = "http://localhost:8080" }`,
+		"bad registry":    `"acme/x" = { version = "1.0.0", registry = "localhost:8080" }`,
+	}
+	for name, dep := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := writeManifest(t, t.TempDir(), "[dependencies]\n"+dep+"\n")
+			if _, err := Load(path); err == nil {
+				t.Fatal("Load() error = nil, want error")
+			}
+		})
+	}
+}
