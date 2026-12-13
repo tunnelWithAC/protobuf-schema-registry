@@ -1,0 +1,8 @@
+# Self-contained demo package for the local registry (see `make demo` in the repo root).
+# Bump `version` to publish again — published versions are immutable.
+
+[package]
+name        = "acme/greeting"
+version     = "0.1.0"
+description = "Demo greeting service contract"
+proto_dir   = "proto"
