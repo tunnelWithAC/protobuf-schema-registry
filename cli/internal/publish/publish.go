@@ -11,13 +11,12 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/manifest"
+	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/registryclient"
 )
 
 // ErrAlreadyPublished is returned when the registry already has this name@version.
@@ -91,13 +90,12 @@ func Publish(ctx context.Context, registryURL string, m *manifest.Manifest, tarb
 	if m.Package.Name == "" || m.Package.Version == "" {
 		return nil, errors.New("publishing requires [package] name and version in psr.toml")
 	}
-	base, err := url.Parse(strings.TrimRight(registryURL, "/"))
-	if err != nil || base.Scheme == "" || base.Host == "" {
-		return nil, fmt.Errorf("invalid registry URL %q", registryURL)
+	endpoint, err := registryclient.VersionEndpoint(registryURL, m.Package.Name, m.Package.Version)
+	if err != nil {
+		return nil, err
 	}
-	endpoint := base.JoinPath("v1", "packages", m.Package.Name, "versions", m.Package.Version)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint.String(), bytes.NewReader(tarball))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint, bytes.NewReader(tarball))
 	if err != nil {
 		return nil, err
 	}
@@ -123,9 +121,8 @@ func Publish(ctx context.Context, registryURL string, m *manifest.Manifest, tarb
 	case resp.StatusCode == http.StatusConflict:
 		return nil, fmt.Errorf("%s@%s: %w (bump package.version in psr.toml)", m.Package.Name, m.Package.Version, ErrAlreadyPublished)
 	default:
-		var e struct{ Error string }
-		if json.Unmarshal(body, &e) == nil && e.Error != "" {
-			return nil, fmt.Errorf("registry rejected publish (%s): %s", resp.Status, e.Error)
+		if msg := registryclient.ErrorMessage(body); msg != "" {
+			return nil, fmt.Errorf("registry rejected publish (%s): %s", resp.Status, msg)
 		}
 		return nil, fmt.Errorf("registry rejected publish: %s", resp.Status)
 	}

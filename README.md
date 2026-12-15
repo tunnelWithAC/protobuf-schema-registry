@@ -21,19 +21,30 @@ A companion CLI, `psr`, resolves protobuf package dependencies declared in a `ps
 manifest, generates code from them, and publishes packages to a registry. See [`examples/psr.toml`](examples/psr.toml) for
 the manifest format and `cli/` for the implementation.
 
-Dependencies are local paths only for now. A minimal registry server exists (see below),
-but consuming registry dependencies isn't wired up yet (see [issue #3](../../issues/3)).
+Dependencies are either local paths or exact versions fetched from a registry:
+
+```toml
+[dependencies]
+"acme/common"   = { path = "../acme-common-proto" }
+"acme/greeting" = { version = "0.1.0" }                              # default registry
+"acme/billing"  = { version = "2.0.0", registry = "https://..." }    # explicit registry
+```
+
+Registry versions are immutable, so once a version is cached `install`/`build` reuse it
+without contacting the registry (and work offline). Version ranges and a lockfile are not
+supported yet (see [#5](../../issues/5)).
 
 ```bash
 cd cli
 go build -o psr ./cmd/psr
 
 # From a directory containing a psr.toml:
-psr install   # resolve path dependencies into ~/.cache/psr/packages
+psr install   # resolve dependencies into ~/.cache/psr/packages ($PSR_CACHE_DIR)
 psr build     # install, then generate code per [[generate]] in psr.toml
 psr clean     # remove the local cache and generated output
 psr publish   # pack proto_dir and upload [package] name@version to a registry
-              # (--registry URL, or $PSR_REGISTRY, default http://localhost:8080)
+
+# install/build/publish take --registry URL (else $PSR_REGISTRY, else http://localhost:8080)
 ```
 
 ## Local registry demo
@@ -43,14 +54,22 @@ versions). Docker Compose runs it locally, and the `Makefile` wraps the core com
 You need Docker, Go and `curl`.
 
 ```bash
-make demo     # start the registry, publish examples/demo/greeting, list the result
-make publish  # publish again (fails with "version already published" until you bump version)
-make list     # list packages and their versions
-make down     # stop the registry; published packages persist in a Docker volume
-make reset    # stop and delete all published packages
-make test     # run CLI and registry tests
-make help     # all targets
+make demo        # start the registry, publish examples/demo/greeting, list the result
+make demo-build  # build examples/demo/hello-service, which imports acme/greeting from the registry
+make demo-clean  # remove the demo's package cache (./.psr-cache) and generated code
+make publish     # publish again (fails with "version already published" until you bump version)
+make list        # list packages and their versions
+make down        # stop the registry; published packages persist in a Docker volume
+make reset       # stop and delete all published packages
+make test        # run CLI and registry tests
+make help        # all targets
 ```
+
+`make demo-build` shows the consuming side. `examples/demo/hello-service/proto/acme/hello/v1/hello.proto`
+imports `acme/greeting/v1/greeting.proto`, which isn't in that package. It comes from the
+`"acme/greeting" = { version = "0.1.0" }` dependency, which `psr build` downloads from the
+registry and caches before generating Go code into `examples/demo/hello-service/gen/go`. The
+target publishes `acme/greeting` first if needed and installs `protoc-gen-go` into `./bin`.
 
 Registry HTTP API:
 

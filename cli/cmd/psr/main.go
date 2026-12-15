@@ -11,6 +11,7 @@ import (
 	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/codegen"
 	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/manifest"
 	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/publish"
+	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/registryclient"
 	"github.com/tunnelWithAC/protobuf-schema-registry/cli/internal/resolve"
 )
 
@@ -23,9 +24,9 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "install":
-		err = runInstall()
+		err = runInstall(os.Args[2:])
 	case "build":
-		err = runBuild()
+		err = runBuild(os.Args[2:])
 	case "clean":
 		err = runClean()
 	case "publish":
@@ -45,35 +46,57 @@ func loadManifest() (*manifest.Manifest, error) {
 	return manifest.Load("psr.toml")
 }
 
-func runInstall() error {
-	m, err := loadManifest()
-	if err != nil {
-		return err
+// registryFlag parses the --registry flag shared by commands that talk to a
+// registry, returning the effective registry URL.
+func registryFlag(cmd string, args []string) (string, error) {
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	registry := fs.String("registry", "", "registry URL (default $PSR_REGISTRY or "+registryclient.DefaultURL+")")
+	if err := fs.Parse(args); err != nil {
+		return "", err
 	}
-	root, err := cache.Root()
-	if err != nil {
-		return err
+	if fs.NArg() > 0 {
+		return "", fmt.Errorf("%s: unexpected argument %q", cmd, fs.Arg(0))
 	}
-	resolved, err := resolve.Install(m, root)
-	if err != nil {
-		return err
-	}
-	for _, r := range resolved {
-		fmt.Printf("resolved %s -> %s\n", r.Name, r.Dir)
-	}
-	return nil
+	return registryclient.URL(*registry), nil
 }
 
-func runBuild() error {
+func install(cmd string, args []string) (*manifest.Manifest, []resolve.Resolved, error) {
+	registryURL, err := registryFlag(cmd, args)
+	if err != nil {
+		return nil, nil, err
+	}
 	m, err := loadManifest()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	root, err := cache.Root()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	resolved, err := resolve.Install(m, root)
+	resolved, err := resolve.Install(context.Background(), m, root, registryURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range resolved {
+		switch {
+		case r.Version == "":
+			fmt.Printf("resolved %s -> %s\n", r.Name, r.Dir)
+		case r.Cached:
+			fmt.Printf("resolved %s@%s (cached) -> %s\n", r.Name, r.Version, r.Dir)
+		default:
+			fmt.Printf("resolved %s@%s (downloaded) -> %s\n", r.Name, r.Version, r.Dir)
+		}
+	}
+	return m, resolved, nil
+}
+
+func runInstall(args []string) error {
+	_, _, err := install("install", args)
+	return err
+}
+
+func runBuild(args []string) error {
+	m, resolved, err := install("build", args)
 	if err != nil {
 		return err
 	}
@@ -117,20 +140,10 @@ func runClean() error {
 	return nil
 }
 
-const defaultRegistry = "http://localhost:8080"
-
 func runPublish(args []string) error {
-	fs := flag.NewFlagSet("publish", flag.ContinueOnError)
-	registry := fs.String("registry", "", "registry URL (default $PSR_REGISTRY or "+defaultRegistry+")")
-	if err := fs.Parse(args); err != nil {
+	registryURL, err := registryFlag("publish", args)
+	if err != nil {
 		return err
-	}
-	registryURL := *registry
-	if registryURL == "" {
-		registryURL = os.Getenv("PSR_REGISTRY")
-	}
-	if registryURL == "" {
-		registryURL = defaultRegistry
 	}
 
 	m, err := loadManifest()

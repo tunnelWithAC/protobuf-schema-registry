@@ -2,9 +2,11 @@ package manifest
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -24,11 +26,22 @@ type PackageConfig struct {
 	ProtoDir    string `toml:"proto_dir"`
 }
 
+// Dependency is either a local path dependency ({ path = "..." }) or a registry
+// dependency pinned to an exact version ({ version = "1.2.3" }, optionally with
+// registry = "<url>" to override the default registry).
 type Dependency struct {
 	Path     string
 	Version  string
 	Registry string
 }
+
+// IsRegistry reports whether the dependency is fetched from a registry rather
+// than a local path.
+func (d Dependency) IsRegistry() bool {
+	return d.Version != ""
+}
+
+var exactVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$`)
 
 type GenerateTarget struct {
 	Language string
@@ -86,11 +99,17 @@ func (m *Manifest) validate() error {
 		if name != path.Clean(name) || path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") || strings.Contains(name, `\`) {
 			return fmt.Errorf("dependency %q: name must be a clean relative path (no \"..\", no absolute paths)", name)
 		}
-		if dep.Version != "" || dep.Registry != "" {
-			return fmt.Errorf("dependency %q: version/registry dependencies aren't supported yet in v1, only { path = \"...\" } is supported", name)
-		}
-		if dep.Path == "" {
-			return fmt.Errorf("dependency %q: missing required \"path\" field", name)
+		switch {
+		case dep.Path != "" && (dep.Version != "" || dep.Registry != ""):
+			return fmt.Errorf("dependency %q: set either \"path\" or \"version\", not both", name)
+		case dep.Path == "" && dep.Version == "":
+			return fmt.Errorf("dependency %q: missing required \"path\" or \"version\" field", name)
+		case dep.Version != "" && !exactVersionRe.MatchString(dep.Version):
+			return fmt.Errorf("dependency %q: version %q must be an exact MAJOR.MINOR.PATCH version (ranges aren't supported yet)", name, dep.Version)
+		case dep.Registry != "":
+			if u, err := url.Parse(dep.Registry); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("dependency %q: registry %q must be an http(s) URL", name, dep.Registry)
+			}
 		}
 	}
 

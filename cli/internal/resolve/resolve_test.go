@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,7 +38,7 @@ func TestInstall_CopiesProtoFiles(t *testing.T) {
 	m := testManifest(t, srcDir)
 	cacheRoot := t.TempDir()
 
-	resolved, err := Install(m, cacheRoot)
+	resolved, err := Install(context.Background(), m, cacheRoot, "")
 	if err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
@@ -56,7 +57,7 @@ func TestInstall_CopiesProtoFiles(t *testing.T) {
 
 func TestInstall_MissingPath(t *testing.T) {
 	m := testManifest(t, filepath.Join(t.TempDir(), "does-not-exist"))
-	if _, err := Install(m, t.TempDir()); err == nil {
+	if _, err := Install(context.Background(), m, t.TempDir(), ""); err == nil {
 		t.Fatal("Install() error = nil, want error for missing dependency path")
 	}
 }
@@ -66,7 +67,7 @@ func TestInstall_NoProtoFiles(t *testing.T) {
 	writeFile(t, filepath.Join(srcDir, "README.md"), "not a proto file")
 
 	m := testManifest(t, srcDir)
-	_, err := Install(m, t.TempDir())
+	_, err := Install(context.Background(), m, t.TempDir(), "")
 	if err == nil {
 		t.Fatal("Install() error = nil, want error for dependency with no .proto files")
 	}
@@ -82,14 +83,14 @@ func TestInstall_ReCopiesOnEachRun(t *testing.T) {
 	m := testManifest(t, srcDir)
 	cacheRoot := t.TempDir()
 
-	resolved, err := Install(m, cacheRoot)
+	resolved, err := Install(context.Background(), m, cacheRoot, "")
 	if err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
 	staleFile := filepath.Join(resolved[0].Dir, "stale.proto")
 	writeFile(t, staleFile, "stale content that shouldn't survive a re-run")
 
-	if _, err := Install(m, cacheRoot); err != nil {
+	if _, err := Install(context.Background(), m, cacheRoot, ""); err != nil {
 		t.Fatalf("second Install() error = %v", err)
 	}
 	if _, err := os.Stat(staleFile); !os.IsNotExist(err) {
