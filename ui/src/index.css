@@ -1,0 +1,44 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource/space-grotesk/500.css';
+@import '@fontsource/space-grotesk/600.css';
+
+/* Design tokens from the registry UI design canvas (issue #9). */
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-display: 'Space Grotesk', 'Inter Variable', ui-sans-serif, sans-serif;
+
+  --color-ground: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-ink: #14171f;
+  --color-muted: #4a5261;
+  --color-line: #e3e6eb;
+  --color-line-soft: #eef0f3;
+  --color-chip: #eef1f6;
+  --color-accent: #2450c8;
+  --color-accent-strong: #1a3c99;
+  --color-accent-soft: #e8eefc;
+  --color-ok: #1e8a5a;
+  --color-danger: #b42318;
+
+  /* protobuf syntax colours (all ≥ 4.5:1 on white) */
+  --color-syntax-keyword: #8a2bb0;
+  --color-syntax-type: #1f6f5c;
+  --color-syntax-string: #a3471b;
+  --color-syntax-comment: #5f6774;
+  --color-syntax-number: #2450c8;
+}
+
+@layer base {
+  body {
+    @apply bg-ground font-sans text-[15px] leading-normal text-ink antialiased;
+  }
+  a {
+    @apply text-accent hover:text-accent-strong;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}

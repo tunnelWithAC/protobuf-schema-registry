@@ -1,4 +1,5 @@
 REGISTRY     ?= http://localhost:8080
+UI_URL       ?= http://localhost:3000
 DEMO_PKG     ?= examples/demo/greeting
 CONSUMER_PKG ?= examples/demo/hello-service
 PSR          := $(CURDIR)/bin/psr
@@ -11,27 +12,31 @@ PROTOC_GEN_GO_VERSION := v1.36.11
 # Keep the demo's package cache inside the repo so it's easy to inspect and clean.
 export PSR_CACHE_DIR := $(CURDIR)/.psr-cache
 
-.PHONY: help up down reset logs cli tools publish ensure-published list demo demo-build demo-clean test
+.PHONY: help up down reset logs cli tools publish ensure-published list demo demo-build demo-clean ui-install ui-dev ui-test test
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
-up: ## Build and start the local registry, waiting until it is healthy
+up: ## Build and start the registry and UI, waiting until both are healthy
 	docker compose up -d --build
-	@printf 'waiting for registry at $(REGISTRY)'; \
-	for i in $$(seq 1 30); do \
-		curl -fs $(REGISTRY)/healthz >/dev/null && { echo ' ready'; exit 0; }; \
-		printf '.'; sleep 1; \
-	done; echo ' timed out'; docker compose logs registry; exit 1
+	@for svc in "registry $(REGISTRY)" "ui $(UI_URL)"; do \
+		set -- $$svc; printf 'waiting for %s at %s' $$1 $$2; \
+		ok=; for i in $$(seq 1 30); do \
+			curl -fs $$2/healthz >/dev/null && { echo ' ready'; ok=1; break; }; \
+			printf '.'; sleep 1; \
+		done; \
+		[ -n "$$ok" ] || { echo ' timed out'; docker compose logs $$1; exit 1; }; \
+	done
+	@echo "UI: $(UI_URL)"
 
-down: ## Stop the registry (published packages are kept)
+down: ## Stop the registry and UI (published packages are kept)
 	docker compose down
 
-reset: ## Stop the registry and delete all published packages
+reset: ## Stop everything and delete all published packages
 	docker compose down -v
 
-logs: ## Tail registry logs
-	docker compose logs -f registry
+logs: ## Tail registry and UI logs
+	docker compose logs -f
 
 cli: ## Build the psr CLI into ./bin
 	cd cli && go build -o $(PSR) ./cmd/psr
@@ -64,6 +69,15 @@ demo-build: up ensure-published cli tools ## Build a local contract that imports
 demo-clean: cli ## Remove the demo's package cache and generated code
 	cd $(CONSUMER_PKG) && $(PSR) clean
 
-test: ## Run CLI and registry tests
+ui-install: # Install UI dependencies if missing
+	@[ -d ui/node_modules ] || (cd ui && npm ci)
+
+ui-dev: ui-install ## Run the UI dev server (hot reload) against the local registry
+	cd ui && PSR_REGISTRY=$(REGISTRY) npm run dev
+
+ui-test: ui-install ## Lint, typecheck and test the UI
+	cd ui && npm run lint && npm run typecheck && npm run format:check && npm test
+
+test: ui-test ## Run CLI, registry and UI tests
 	cd cli && go test ./...
 	cd registry && go test ./...

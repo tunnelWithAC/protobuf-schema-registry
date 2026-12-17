@@ -61,7 +61,7 @@ make publish     # publish again (fails with "version already published" until y
 make list        # list packages and their versions
 make down        # stop the registry; published packages persist in a Docker volume
 make reset       # stop and delete all published packages
-make test        # run CLI and registry tests
+make test        # run CLI, registry and UI tests
 make help        # all targets
 ```
 
@@ -82,6 +82,18 @@ Registry HTTP API:
 | `GET`  | `/healthz` | Health check. |
 
 Package names may contain `/` (e.g. `acme/greeting`).
+
+## Registry UI
+
+`ui/` is a React app for browsing the registry (in progress; see [#9](../../issues/9) and
+[the architecture notes](docs/registry-ui-architecture.md)). `make up` builds it into a
+container that serves the app and proxies the registry API:
+
+```bash
+make up        # registry on :8080, UI on http://localhost:3000
+make ui-dev    # Vite dev server with hot reload, proxied to the registry on :8080 (needs Node 22+)
+make ui-test   # lint, typecheck and test the UI
+```
 
 ## Status
 
