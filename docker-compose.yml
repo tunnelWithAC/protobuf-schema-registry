@@ -8,5 +8,14 @@ services:
       - registry-data:/data
     restart: unless-stopped
 
+  ui:
+    build: ./ui
+    image: psr-registry-ui:dev
+    ports:
+      - "3000:80"
+    depends_on:
+      - registry
+    restart: unless-stopped
+
 volumes:
   registry-data:
