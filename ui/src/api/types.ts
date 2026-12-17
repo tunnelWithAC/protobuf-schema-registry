@@ -9,8 +9,18 @@ export interface VersionMeta {
   published_at: string
 }
 
+/** One row of GET /v1/packages. `latest` is the highest version by semver. */
+export interface PackageSummary {
+  name: string
+  latest: string
+  description?: string
+  versions: number
+  /** When any version of the package was last published. */
+  published_at: string
+}
+
 export interface PackageList {
-  packages: string[]
+  packages: PackageSummary[]
 }
 
 export interface VersionList {
