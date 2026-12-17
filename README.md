@@ -58,7 +58,7 @@ make demo        # start the registry, publish examples/demo/greeting, list the 
 make demo-build  # build examples/demo/hello-service, which imports acme/greeting from the registry
 make demo-clean  # remove the demo's package cache (./.psr-cache) and generated code
 make publish     # publish again (fails with "version already published" until you bump version)
-make list        # list packages and their versions
+make list        # list packages with their latest version
 make down        # stop the registry; published packages persist in a Docker volume
 make reset       # stop and delete all published packages
 make test        # run CLI, registry and UI tests
@@ -76,7 +76,7 @@ Registry HTTP API:
 | Method | Path | Description |
 |--------|------|-------------|
 | `PUT`  | `/v1/packages/{name}/versions/{version}` | Publish a gzipped tarball of `.proto` files (`X-PSR-Description` header optional). `409` if the version exists. |
-| `GET`  | `/v1/packages` | List package names. |
+| `GET`  | `/v1/packages` | List packages with their latest version (highest semver), description, version count and last-published time. |
 | `GET`  | `/v1/packages/{name}/versions` | List versions with metadata (sha256, size, published_at). |
 | `GET`  | `/v1/packages/{name}/versions/{version}` | Download the package tarball. |
 | `GET`  | `/healthz` | Health check. |

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/tunnelWithAC/protobuf-schema-registry/registry/internal/storage"
 )
@@ -40,16 +41,53 @@ func New(store storage.Store) http.Handler {
 	return logRequests(mux)
 }
 
+// PackageSummary is one row of GET /v1/packages: enough to render a package list
+// without a request per package. PublishedAt is when any version was last published.
+type PackageSummary struct {
+	Name        string    `json:"name"`
+	Latest      string    `json:"latest"`
+	Description string    `json:"description,omitempty"`
+	Versions    int       `json:"versions"`
+	PublishedAt time.Time `json:"published_at"`
+}
+
 func (s *Server) listPackages(w http.ResponseWriter, _ *http.Request) {
 	names, err := s.store.List()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	if names == nil {
-		names = []string{}
+	summaries := make([]PackageSummary, 0, len(names))
+	for _, name := range names {
+		metas, err := s.store.ListVersions(name)
+		if errors.Is(err, storage.ErrNotFound) {
+			continue // removed between List and ListVersions
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		// "Latest" is the highest version by semver precedence, which can differ from
+		// the most recently published one (e.g. a 0.1.1 patch released after 0.2.0).
+		latest := metas[0]
+		lastPublished := metas[0].PublishedAt
+		for _, m := range metas[1:] {
+			if compareVersions(m.Version, latest.Version) > 0 {
+				latest = m
+			}
+			if m.PublishedAt.After(lastPublished) {
+				lastPublished = m.PublishedAt
+			}
+		}
+		summaries = append(summaries, PackageSummary{
+			Name:        name,
+			Latest:      latest.Version,
+			Description: latest.Description,
+			Versions:    len(metas),
+			PublishedAt: lastPublished,
+		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"packages": names})
+	writeJSON(w, http.StatusOK, map[string]any{"packages": summaries})
 }
 
 func (s *Server) packageRoutes(w http.ResponseWriter, r *http.Request) {
