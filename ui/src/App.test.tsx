@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
@@ -33,5 +33,19 @@ describe('app shell', () => {
   it('shows not found for a malformed package path', () => {
     renderApp('/packages/acme/versions')
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  })
+})
+
+describe('main navigation', () => {
+  it.each([
+    ['/', 'page'],
+    ['/packages/acme/greeting', 'page'],
+    ['/nope', null],
+  ])('marks Packages as current on %s', (path, current) => {
+    renderApp(path)
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    const link = within(nav).getByRole('link', { name: 'Packages' })
+    if (current) expect(link).toHaveAttribute('aria-current', current)
+    else expect(link).not.toHaveAttribute('aria-current')
   })
 })
