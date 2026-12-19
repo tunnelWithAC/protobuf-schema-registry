@@ -90,10 +90,10 @@ func TestPublishListDownloadRoundTrip(t *testing.T) {
 	}
 
 	resp, _ = http.Get(srv.URL + "/v1/packages")
-	var list struct{ Packages []string }
+	var list struct{ Packages []PackageSummary }
 	json.NewDecoder(resp.Body).Decode(&list)
 	resp.Body.Close()
-	if len(list.Packages) != 1 || list.Packages[0] != "acme/greeting" {
+	if len(list.Packages) != 1 || list.Packages[0].Name != "acme/greeting" || list.Packages[0].Latest != "0.1.0" {
 		t.Fatalf("list = %+v", list)
 	}
 
@@ -146,7 +146,7 @@ func TestPublishRejectsBadInput(t *testing.T) {
 	}
 
 	resp, _ := http.Get(srv.URL + "/v1/packages")
-	var list struct{ Packages []string }
+	var list struct{ Packages []PackageSummary }
 	json.NewDecoder(resp.Body).Decode(&list)
 	resp.Body.Close()
 	if len(list.Packages) != 0 {
@@ -162,5 +162,65 @@ func TestNotFoundRoutes(t *testing.T) {
 		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", p, resp.StatusCode)
 		}
+	}
+}
+
+func TestListPackagesSummaries(t *testing.T) {
+	srv := newServer(t)
+	tarball := makeTarball(t, entry{name: "x.proto", body: `syntax = "proto3";`})
+	publish := func(name, version, desc string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPut, srv.URL+"/v1/packages/"+name+"/versions/"+version, bytes.NewReader(tarball))
+		req.Header.Set("X-PSR-Description", desc)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("publish %s@%s = %d", name, version, resp.StatusCode)
+		}
+	}
+	publish("acme/greeting", "0.1.0", "first")
+	publish("acme/greeting", "0.2.0", "second")
+	publish("acme/greeting", "0.1.1", "patch") // published last, but not the latest version
+	publish("acme/billing", "1.0.0", "billing")
+
+	resp, err := http.Get(srv.URL + "/v1/packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var list struct{ Packages []PackageSummary }
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Packages) != 2 {
+		t.Fatalf("got %d packages, want 2: %+v", len(list.Packages), list.Packages)
+	}
+	billing, greeting := list.Packages[0], list.Packages[1]
+	if billing.Name != "acme/billing" || billing.Latest != "1.0.0" || billing.Versions != 1 {
+		t.Errorf("billing = %+v", billing)
+	}
+	if greeting.Name != "acme/greeting" || greeting.Latest != "0.2.0" || greeting.Versions != 3 || greeting.Description != "second" {
+		t.Errorf("greeting = %+v", greeting)
+	}
+
+	resp, _ = http.Get(srv.URL + "/v1/packages/acme/greeting/versions")
+	var versions struct{ Versions []storage.Meta }
+	json.NewDecoder(resp.Body).Decode(&versions)
+	resp.Body.Close()
+	if newest := versions.Versions[len(versions.Versions)-1]; newest.Version != "0.1.1" || !greeting.PublishedAt.Equal(newest.PublishedAt) {
+		t.Errorf("published_at = %v, want the 0.1.1 publish time %v", greeting.PublishedAt, newest.PublishedAt)
+	}
+}
+
+func TestListPackagesEmpty(t *testing.T) {
+	srv := newServer(t)
+	resp, _ := http.Get(srv.URL + "/v1/packages")
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !bytes.Contains(body, []byte(`"packages": []`)) {
+		t.Fatalf("empty registry should return an empty array, got %s", body)
 	}
 }

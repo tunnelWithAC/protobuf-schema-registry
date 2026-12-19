@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 
 import { checkHealth, listPackages, listVersions } from './client'
 
@@ -24,9 +24,13 @@ export function usePackages() {
   })
 }
 
-export function useVersions(name: string) {
-  return useQuery({
+export function versionsQuery(name: string) {
+  return queryOptions({
     queryKey: queryKeys.versions(name),
     queryFn: ({ signal }) => listVersions(name, signal),
   })
+}
+
+export function useVersions(name: string) {
+  return useQuery(versionsQuery(name))
 }

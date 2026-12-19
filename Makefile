@@ -54,11 +54,8 @@ ensure-published: cli # Publish the demo package unless that version is already 
 		$(MAKE) --no-print-directory publish; \
 	fi
 
-list: ## List packages and versions in the registry
+list: ## List packages (latest version, version count, last published)
 	@curl -fsS $(REGISTRY)/v1/packages
-	@for p in $$(curl -fsS $(REGISTRY)/v1/packages | sed -n 's/^ *"\([^"]*\)",\{0,1\}$$/\1/p'); do \
-		curl -fsS $(REGISTRY)/v1/packages/$$p/versions; \
-	done
 
 demo: up publish list ## Start the registry, publish the demo package and list it
 
