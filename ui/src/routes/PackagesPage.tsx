@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router'
 
 import { usePackages, versionsQuery } from '../api/queries'
 import type { PackageSummary } from '../api/types'
+import { Notice } from '../components/Notice'
 import { PageHeading } from '../components/PageHeading'
 import { formatDate } from '../format'
 import { packageUrl } from './packagePath'
@@ -142,17 +143,6 @@ export function PackagesPage() {
         </p>
       )}
     </>
-  )
-}
-
-function Notice({ children, role }: { children: ReactNode; role?: 'status' | 'alert' }) {
-  return (
-    <section
-      role={role}
-      className="flex flex-col items-center gap-1 rounded-xl border border-line bg-surface px-5 py-10 text-center"
-    >
-      {children}
-    </section>
   )
 }
 

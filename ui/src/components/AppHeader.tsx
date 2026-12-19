@@ -1,4 +1,4 @@
-import { Link, NavLink } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import { useHealth } from '../api/queries'
 
@@ -34,12 +34,16 @@ function RegistryStatus() {
   )
 }
 
-const navClass = ({ isActive }: { isActive: boolean }) =>
+const navClass = (active: boolean) =>
   `rounded-lg px-3 py-2.5 font-medium no-underline ${
-    isActive ? 'bg-chip text-ink hover:text-ink' : 'text-muted hover:text-ink'
+    active ? 'bg-chip text-ink hover:text-ink' : 'text-muted hover:text-ink'
   }`
 
 export function AppHeader() {
+  // "Packages" covers the list and every package page under /packages/.
+  const { pathname } = useLocation()
+  const packagesActive = pathname === '/' || pathname.startsWith('/packages/')
+
   return (
     <header className="border-b border-line bg-surface">
       <div className="mx-auto flex min-h-16 max-w-[1200px] flex-wrap items-center gap-x-7 gap-y-3 px-6 py-2.5">
@@ -48,9 +52,13 @@ export function AppHeader() {
           <span className="font-display text-lg font-semibold tracking-tight">psr registry</span>
         </Link>
         <nav aria-label="Main" className="flex grow gap-1">
-          <NavLink to="/" end className={navClass}>
+          <Link
+            to="/"
+            className={navClass(packagesActive)}
+            aria-current={packagesActive ? 'page' : undefined}
+          >
             Packages
-          </NavLink>
+          </Link>
           <a
             href={DOCS_URL}
             className="rounded-lg px-3 py-2.5 font-medium text-muted no-underline hover:text-ink"
