@@ -224,3 +224,91 @@ func TestListPackagesEmpty(t *testing.T) {
 		t.Fatalf("empty registry should return an empty array, got %s", body)
 	}
 }
+
+func TestFilesEndpoints(t *testing.T) {
+	srv := newServer(t)
+	greeting := `syntax = "proto3";` + "\npackage acme.greeting.v1;\n"
+	tarball := makeTarball(t,
+		entry{name: "acme/greeting/v1/greeting.proto", body: greeting},
+		// a directory named "versions" must not confuse routing
+		entry{name: "acme/versions/v1.proto", body: "syntax = \"proto3\";"},
+		entry{name: "empty.proto", body: ""},
+	)
+	if resp := put(t, srv.URL+"/v1/packages/acme/greeting/versions/0.1.0", tarball); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("publish = %d", resp.StatusCode)
+	}
+	base := srv.URL + "/v1/packages/acme/greeting/versions/0.1.0"
+
+	resp, err := http.Get(base + "/files")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Name, Version string
+		Files         []FileEntry
+	}
+	json.NewDecoder(resp.Body).Decode(&list)
+	resp.Body.Close()
+	want := []FileEntry{
+		{Path: "acme/greeting/v1/greeting.proto", Size: int64(len(greeting))},
+		{Path: "acme/versions/v1.proto", Size: 18},
+		{Path: "empty.proto", Size: 0},
+	}
+	if resp.StatusCode != http.StatusOK || list.Name != "acme/greeting" || list.Version != "0.1.0" || len(list.Files) != len(want) {
+		t.Fatalf("files = %d %+v", resp.StatusCode, list)
+	}
+	for i := range want {
+		if list.Files[i] != want[i] {
+			t.Errorf("files[%d] = %+v, want %+v", i, list.Files[i], want[i])
+		}
+	}
+
+	cases := []struct {
+		path, body string
+		status     int
+	}{
+		{"/files/acme/greeting/v1/greeting.proto", greeting, http.StatusOK},
+		{"/files/acme/versions/v1.proto", `syntax = "proto3";`, http.StatusOK},
+		{"/files/empty.proto", "", http.StatusOK},
+		{"/files/acme/missing.proto", "", http.StatusNotFound},
+		{"/files/", "", http.StatusNotFound},
+		{"/other", "", http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		resp, err := http.Get(base + tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != tc.status {
+			t.Errorf("GET %s = %d, want %d (%s)", tc.path, resp.StatusCode, tc.status, body)
+			continue
+		}
+		if tc.status == http.StatusOK {
+			if string(body) != tc.body {
+				t.Errorf("GET %s body = %q, want %q", tc.path, body, tc.body)
+			}
+			if ct := resp.Header.Get("Content-Type"); ct != "text/plain; charset=utf-8" {
+				t.Errorf("GET %s content-type = %q", tc.path, ct)
+			}
+		}
+	}
+
+	// the tarball download still works alongside the file routes
+	resp, _ = http.Get(base)
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !bytes.Equal(got, tarball) {
+		t.Errorf("tarball download = %d", resp.StatusCode)
+	}
+
+	// unknown versions 404; files are read-only
+	if resp, _ := http.Get(srv.URL + "/v1/packages/acme/greeting/versions/9.9.9/files"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("files of unknown version = %d, want 404", resp.StatusCode)
+	}
+	req, _ := http.NewRequest(http.MethodPut, base+"/files/x.proto", bytes.NewReader(nil))
+	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != http.StatusMethodNotAllowed || resp.Header.Get("Allow") != "GET" {
+		t.Errorf("PUT file = %d allow=%q, want 405 GET", resp.StatusCode, resp.Header.Get("Allow"))
+	}
+}

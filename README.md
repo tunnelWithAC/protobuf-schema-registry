@@ -79,6 +79,8 @@ Registry HTTP API:
 | `GET`  | `/v1/packages` | List packages with their latest version (highest semver), description, version count and last-published time. |
 | `GET`  | `/v1/packages/{name}/versions` | List versions with metadata (sha256, size, published_at). |
 | `GET`  | `/v1/packages/{name}/versions/{version}` | Download the package tarball. |
+| `GET`  | `/v1/packages/{name}/versions/{version}/files` | List the files in a version (path and size). |
+| `GET`  | `/v1/packages/{name}/versions/{version}/files/{path}` | Get one file's contents as `text/plain`. |
 | `GET`  | `/healthz` | Health check. |
 
 Package names may contain `/` (e.g. `acme/greeting`).
