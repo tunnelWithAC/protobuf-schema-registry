@@ -19,10 +19,11 @@ describe('app shell', () => {
     expect(await screen.findByText('Registry unreachable')).toBeInTheDocument()
   })
 
-  it('routes package and version URLs', () => {
+  it('routes version file URLs to the file viewer', async () => {
     renderApp('/packages/acme/greeting/versions/0.1.0/files/acme/greeting/v1/greeting.proto')
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('acme/greeting 0.1.0')
-    expect(screen.getByText(/Viewing acme\/greeting\/v1\/greeting.proto/)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('region', { name: 'acme/greeting/v1/greeting.proto' }),
+    ).toBeInTheDocument()
   })
 
   it('shows not found for unknown and malformed paths', () => {

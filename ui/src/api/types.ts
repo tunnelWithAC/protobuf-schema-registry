@@ -27,3 +27,14 @@ export interface VersionList {
   name: string
   versions: VersionMeta[]
 }
+
+export interface FileEntry {
+  path: string
+  size: number
+}
+
+export interface FileList {
+  name: string
+  version: string
+  files: FileEntry[]
+}

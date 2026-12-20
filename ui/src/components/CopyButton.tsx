@@ -7,7 +7,7 @@ type Props = {
   className?: string
 }
 
-/** Copies `text` to the clipboard and briefly confirms it. */
+/** Copies `text` to the clipboard and briefly confirms it. Callers set size and colour. */
 export function CopyButton({ text, label = 'Copy', className = '' }: Props) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
 
@@ -31,7 +31,7 @@ export function CopyButton({ text, label = 'Copy', className = '' }: Props) {
     <button
       type="button"
       onClick={copy}
-      className={`inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 font-semibold ${className}`}
+      className={`inline-flex cursor-pointer items-center justify-center gap-2 ${className}`}
     >
       {state === 'copied' ? (
         <Check aria-hidden="true" className="size-4" />

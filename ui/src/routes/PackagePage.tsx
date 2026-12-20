@@ -236,7 +236,7 @@ function UseThisPackage({ name, version }: { name: string; version: string }) {
         <CopyButton
           text={snippet}
           label="Copy dependency"
-          className="flex-[1_1_auto] border-0 bg-accent whitespace-nowrap text-white"
+          className="min-h-11 flex-[1_1_auto] rounded-[10px] border-0 bg-accent px-4 font-semibold whitespace-nowrap text-white"
         />
         <a
           href={tarballUrl(name, version)}
