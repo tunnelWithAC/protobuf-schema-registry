@@ -1,4 +1,4 @@
-import type { PackageList, VersionList } from './types'
+import type { FileList, PackageList, VersionList } from './types'
 
 /** An HTTP error from the registry, carrying its `{"error": "..."}` message when present. */
 export class ApiError extends Error {
@@ -23,19 +23,22 @@ export function apiPath(...segments: string[]): string {
   )
 }
 
+/** Throws an ApiError for a non-2xx response, using the registry's error message if any. */
+async function ensureOk(res: Response): Promise<Response> {
+  if (res.ok) return res
+  let message = `${res.status} ${res.statusText}`
+  try {
+    const body = (await res.json()) as { error?: string }
+    if (body.error) message = body.error
+  } catch {
+    // non-JSON error body; keep the status line
+  }
+  throw new ApiError(res.status, message)
+}
+
 async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, { signal, headers: { Accept: 'application/json' } })
-  if (!res.ok) {
-    let message = `${res.status} ${res.statusText}`
-    try {
-      const body = (await res.json()) as { error?: string }
-      if (body.error) message = body.error
-    } catch {
-      // non-JSON error body; keep the status line
-    }
-    throw new ApiError(res.status, message)
-  }
-  return (await res.json()) as T
+  return (await (await ensureOk(res)).json()) as T
 }
 
 export function checkHealth(signal?: AbortSignal): Promise<boolean> {
@@ -53,4 +56,23 @@ export function listVersions(name: string, signal?: AbortSignal): Promise<Versio
 /** Download URL for a version's .tar.gz. */
 export function tarballUrl(name: string, version: string): string {
   return apiPath('v1', 'packages', name, 'versions', version)
+}
+
+export function listFiles(name: string, version: string, signal?: AbortSignal): Promise<FileList> {
+  return getJSON(apiPath('v1', 'packages', name, 'versions', version, 'files'), signal)
+}
+
+/** URL of one file's raw contents. */
+export function rawFileUrl(name: string, version: string, path: string): string {
+  return apiPath('v1', 'packages', name, 'versions', version, 'files', path)
+}
+
+export async function getFile(
+  name: string,
+  version: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const res = await fetch(rawFileUrl(name, version, path), { signal })
+  return (await ensureOk(res)).text()
 }

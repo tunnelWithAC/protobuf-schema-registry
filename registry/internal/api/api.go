@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
@@ -93,32 +94,152 @@ func (s *Server) listPackages(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) packageRoutes(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/v1/packages/")
 
-	// /v1/packages/<name>/versions
-	if name, ok := strings.CutSuffix(rest, "/versions"); ok {
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			writeError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
+	// Package names can't contain a "versions" segment (storage.ValidateName), so the
+	// FIRST "/versions/" separates the name from what follows. File paths after it may
+	// contain "versions" directories, which is why this must not be LastIndex.
+	i := strings.Index(rest, "/versions/")
+	if i < 0 {
+		// /v1/packages/<name>/versions
+		if name, ok := strings.CutSuffix(rest, "/versions"); ok {
+			if !allowMethods(w, r, http.MethodGet) {
+				return
+			}
+			s.listVersions(w, name)
 			return
 		}
-		s.listVersions(w, name)
-		return
-	}
-
-	// /v1/packages/<name>/versions/<version>
-	i := strings.LastIndex(rest, "/versions/")
-	if i < 0 {
 		writeError(w, http.StatusNotFound, errors.New("not found"))
 		return
 	}
-	name, version := rest[:i], rest[i+len("/versions/"):]
-	switch r.Method {
-	case http.MethodGet:
-		s.download(w, name, version)
-	case http.MethodPut:
-		s.publish(w, r, name, version)
+	name := rest[:i]
+	version, tail, _ := strings.Cut(rest[i+len("/versions/"):], "/")
+
+	switch {
+	case tail == "" && !strings.HasSuffix(r.URL.Path, "/"):
+		// /v1/packages/<name>/versions/<version>
+		switch r.Method {
+		case http.MethodGet:
+			s.download(w, name, version)
+		case http.MethodPut:
+			s.publish(w, r, name, version)
+		default:
+			allowMethods(w, r, http.MethodGet, http.MethodPut)
+		}
+	case tail == "files":
+		// /v1/packages/<name>/versions/<version>/files
+		if allowMethods(w, r, http.MethodGet) {
+			s.listFiles(w, name, version)
+		}
+	case strings.HasPrefix(tail, "files/"):
+		// /v1/packages/<name>/versions/<version>/files/<path>
+		if allowMethods(w, r, http.MethodGet) {
+			s.getFile(w, name, version, strings.TrimPrefix(tail, "files/"))
+		}
 	default:
-		w.Header().Set("Allow", "GET, PUT")
-		writeError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
+		writeError(w, http.StatusNotFound, errors.New("not found"))
+	}
+}
+
+// allowMethods reports whether r uses one of methods, writing a 405 if it doesn't.
+func allowMethods(w http.ResponseWriter, r *http.Request, methods ...string) bool {
+	for _, m := range methods {
+		if r.Method == m {
+			return true
+		}
+	}
+	w.Header().Set("Allow", strings.Join(methods, ", "))
+	writeError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
+	return false
+}
+
+// FileEntry is one file in a published package version.
+type FileEntry struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
+func (s *Server) loadVersion(w http.ResponseWriter, name, version string) ([]byte, bool) {
+	data, _, err := s.store.Get(name, version)
+	if errors.Is(err, storage.ErrNotFound) {
+		writeError(w, http.StatusNotFound, fmt.Errorf("%s@%s not found", name, version))
+		return nil, false
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return nil, false
+	}
+	return data, true
+}
+
+func (s *Server) listFiles(w http.ResponseWriter, name, version string) {
+	data, ok := s.loadVersion(w, name, version)
+	if !ok {
+		return
+	}
+	files := []FileEntry{}
+	err := walkTarball(data, func(hdr *tar.Header, _ io.Reader) (bool, error) {
+		files = append(files, FileEntry{Path: hdr.Name, Size: hdr.Size})
+		return false, nil
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	writeJSON(w, http.StatusOK, map[string]any{"name": name, "version": version, "files": files})
+}
+
+func (s *Server) getFile(w http.ResponseWriter, name, version, filePath string) {
+	data, ok := s.loadVersion(w, name, version)
+	if !ok {
+		return
+	}
+	var content []byte
+	found := false
+	err := walkTarball(data, func(hdr *tar.Header, r io.Reader) (bool, error) {
+		if hdr.Name != filePath {
+			return false, nil
+		}
+		found = true
+		b, err := io.ReadAll(r)
+		content = b
+		return true, err
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, fmt.Errorf("%s@%s has no file %q", name, version, filePath))
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(content)
+}
+
+// walkTarball calls fn for each regular file in a stored package tarball until fn
+// returns true. Stored tarballs were checked by ValidateTarball on upload.
+func walkTarball(data []byte, fn func(*tar.Header, io.Reader) (bool, error)) error {
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("reading stored package: %w", err)
+	}
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("reading stored package: %w", err)
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		done, err := fn(hdr, tr)
+		if err != nil || done {
+			return err
+		}
 	}
 }
 

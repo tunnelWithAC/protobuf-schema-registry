@@ -26,3 +26,13 @@ export const helloServiceSummary: PackageSummary = {
   versions: 1,
   published_at: '2026-12-13T10:28:48Z',
 }
+
+// examples/demo/greeting/proto/acme/greeting/v1/greeting.proto, verbatim.
+export const greetingProto =
+  'syntax = "proto3";\n\npackage acme.greeting.v1;\n\noption go_package = "github.com/acme/greeting/gen/go/acme/greeting/v1;greetingv1";\n\n// Greeter returns a personalised greeting.\nservice Greeter {\n  rpc Greet(GreetRequest) returns (GreetResponse);\n}\n\nmessage GreetRequest {\n  // Name of the person to greet.\n  string name = 1;\n}\n\nmessage GreetResponse {\n  string message = 1;\n}\n'
+
+export const greetingFiles = {
+  name: 'acme/greeting',
+  version: '0.1.0',
+  files: [{ path: 'acme/greeting/v1/greeting.proto', size: greetingProto.length }],
+}
