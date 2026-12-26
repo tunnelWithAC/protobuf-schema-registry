@@ -97,3 +97,20 @@ func TestInstall_ReCopiesOnEachRun(t *testing.T) {
 		t.Errorf("stale.proto still exists after re-install, want it removed")
 	}
 }
+
+// A dependency with both path and version builds from the local path; the version is
+// only used by `psr publish`, so install must not contact a registry.
+func TestInstall_PathAndVersionUsesPath(t *testing.T) {
+	srcDir := t.TempDir()
+	writeFile(t, filepath.Join(srcDir, "common.proto"), "local")
+	m := testManifest(t, srcDir)
+	m.Dependencies["acme/common"] = manifest.Dependency{Path: srcDir, Version: "1.0.0"}
+
+	resolved, err := Install(context.Background(), m, t.TempDir(), "http://127.0.0.1:1") // unreachable
+	if err != nil {
+		t.Fatalf("Install() error = %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(resolved[0].Dir, "common.proto")); string(got) != "local" {
+		t.Errorf("cached file = %q, want the local path's contents", got)
+	}
+}

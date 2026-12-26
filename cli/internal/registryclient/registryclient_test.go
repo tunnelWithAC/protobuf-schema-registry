@@ -84,10 +84,46 @@ func TestExtract(t *testing.T) {
 		t.Fatalf("extracted file = %q, %v", b, err)
 	}
 
-	for _, bad := range []string{"../escape.proto", "/abs.proto", "a/../../b.proto", "evil.sh"} {
+	// psr.json describes the package; it is skipped rather than extracted or rejected.
+	dest = t.TempDir()
+	if err := Extract(tarball(t, map[string]string{"psr.json": "{}", "a.proto": "syntax"}), dest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "psr.json")); !os.IsNotExist(err) {
+		t.Errorf("psr.json was extracted (stat err = %v)", err)
+	}
+
+	for _, bad := range []string{"../escape.proto", "/abs.proto", "a/../../b.proto", "evil.sh", "sub/psr.json"} {
 		dest := t.TempDir()
 		if err := Extract(tarball(t, map[string]string{bad: "x"}), dest); err == nil {
 			t.Errorf("Extract accepted %q", bad)
 		}
+	}
+}
+
+func TestGetVersion(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/packages/acme/greeting/versions" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"name":"acme/greeting","versions":[
+			{"name":"acme/greeting","version":"0.1.0","sha256":"aaa","dependencies":{}},
+			{"name":"acme/greeting","version":"0.2.0","sha256":"bbb","dependencies":{"acme/common":{"version":"1.0.0","sha256":"ccc"}}}]}`))
+	}))
+	defer srv.Close()
+
+	v, err := GetVersion(context.Background(), srv.URL, "acme/greeting", "0.2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.SHA256 != "bbb" || v.Dependencies["acme/common"] != (Dependency{Version: "1.0.0", SHA256: "ccc"}) {
+		t.Fatalf("GetVersion = %+v", v)
+	}
+	if _, err := GetVersion(context.Background(), srv.URL, "acme/greeting", "9.9.9"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown version: expected ErrNotFound, got %v", err)
+	}
+	if _, err := GetVersion(context.Background(), srv.URL, "acme/missing", "0.1.0"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown package: expected ErrNotFound, got %v", err)
 	}
 }

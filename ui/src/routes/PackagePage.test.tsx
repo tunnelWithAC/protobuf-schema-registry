@@ -80,6 +80,29 @@ describe('PackagePage', () => {
     expect(screen.getByRole('heading', { name: /Versions/ })).toHaveTextContent('Versions (3)')
   })
 
+  it("lists the latest version's dependencies", async () => {
+    renderApp('/packages/acme/hello-service')
+    const deps = await screen.findByRole('region', { name: 'Dependencies of 0.1.0' })
+    expect(within(deps).getByRole('link', { name: 'acme/greeting' })).toHaveAttribute(
+      'href',
+      '/packages/acme/greeting/versions/0.1.0',
+    )
+    // A dependency from another registry can't be browsed here, so it isn't a link.
+    expect(within(deps).queryByRole('link', { name: 'other/types' })).not.toBeInTheDocument()
+    expect(within(deps).getByText('other/types')).toBeInTheDocument()
+    expect(within(deps).getByText('psr.example.com')).toHaveAttribute(
+      'title',
+      'https://psr.example.com',
+    )
+    expect(within(deps).getByText('2.1.0')).toBeInTheDocument()
+  })
+
+  it('says when a version has no dependencies', async () => {
+    renderApp('/packages/acme/greeting')
+    const deps = await screen.findByRole('region', { name: 'Dependencies of 0.1.0' })
+    expect(deps).toHaveTextContent('No dependencies')
+  })
+
   it('copies the dependency snippet', async () => {
     const user = userEvent.setup()
     renderApp('/packages/acme/greeting')

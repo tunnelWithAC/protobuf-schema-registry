@@ -26,19 +26,22 @@ type PackageConfig struct {
 	ProtoDir    string `toml:"proto_dir"`
 }
 
-// Dependency is either a local path dependency ({ path = "..." }) or a registry
-// dependency pinned to an exact version ({ version = "1.2.3" }, optionally with
-// registry = "<url>" to override the default registry).
+// Dependency is a registry dependency pinned to an exact version
+// ({ version = "1.2.3" }, optionally with registry = "<url>" to override the default
+// registry), a local path dependency ({ path = "..." }), or both
+// ({ path = "...", version = "1.2.3" }). With both, local installs and builds use
+// the path while `psr publish` records the version, Cargo-style. A path-only
+// dependency can be built locally but not published.
 type Dependency struct {
 	Path     string
 	Version  string
 	Registry string
 }
 
-// IsRegistry reports whether the dependency is fetched from a registry rather
-// than a local path.
+// IsRegistry reports whether install fetches the dependency from a registry rather
+// than copying it from a local path.
 func (d Dependency) IsRegistry() bool {
-	return d.Version != ""
+	return d.Path == ""
 }
 
 var exactVersionRe = regexp.MustCompile(`^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$`)
@@ -100,8 +103,8 @@ func (m *Manifest) validate() error {
 			return fmt.Errorf("dependency %q: name must be a clean relative path (no \"..\", no absolute paths)", name)
 		}
 		switch {
-		case dep.Path != "" && (dep.Version != "" || dep.Registry != ""):
-			return fmt.Errorf("dependency %q: set either \"path\" or \"version\", not both", name)
+		case dep.Registry != "" && dep.Version == "":
+			return fmt.Errorf("dependency %q: \"registry\" requires \"version\"", name)
 		case dep.Path == "" && dep.Version == "":
 			return fmt.Errorf("dependency %q: missing required \"path\" or \"version\" field", name)
 		case dep.Version != "" && !exactVersionRe.MatchString(dep.Version):

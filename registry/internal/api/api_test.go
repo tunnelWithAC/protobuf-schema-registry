@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/tunnelWithAC/protobuf-schema-registry/registry/internal/storage"
@@ -46,6 +48,19 @@ func makeTarball(t *testing.T, entries ...entry) []byte {
 	return buf.Bytes()
 }
 
+// manifestEntry is a psr.json for name@version with the given dependencies JSON.
+func manifestEntry(name, version, deps string) entry {
+	return entry{name: ManifestFile, body: `{"name":"` + name + `","version":"` + version + `","dependencies":` + deps + `}`}
+}
+
+// pkgTarball is a valid package tarball for name@version with no dependencies.
+func pkgTarball(t *testing.T, name, version string, entries ...entry) []byte {
+	t.Helper()
+	return makeTarball(t, append([]entry{manifestEntry(name, version, "{}")}, entries...)...)
+}
+
+const sumA = "f5d2dd99aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1d0cab72"
+
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	store, err := storage.NewFSStore(t.TempDir())
@@ -71,8 +86,15 @@ func put(t *testing.T, url string, body []byte) *http.Response {
 
 func TestPublishListDownloadRoundTrip(t *testing.T) {
 	srv := newServer(t)
-	tarball := makeTarball(t, entry{name: "acme/greeting/v1/greeting.proto", body: `syntax = "proto3";`})
+	tarball := makeTarball(t,
+		manifestEntry("acme/greeting", "0.1.0", `{"acme/common":{"version":"1.2.0","sha256":"`+sumA+`"},"other/types":{"version":"0.3.0","sha256":"`+sumA+`","registry":"https://psr.example.com"}}`),
+		entry{name: "acme/greeting/v1/greeting.proto", body: `syntax = "proto3";`},
+	)
 	url := srv.URL + "/v1/packages/acme/greeting/versions/0.1.0"
+	wantDeps := map[string]storage.Dependency{
+		"acme/common": {Version: "1.2.0", SHA256: sumA},
+		"other/types": {Version: "0.3.0", SHA256: sumA, Registry: "https://psr.example.com"},
+	}
 
 	resp := put(t, url, tarball)
 	if resp.StatusCode != http.StatusCreated {
@@ -81,7 +103,7 @@ func TestPublishListDownloadRoundTrip(t *testing.T) {
 	}
 	var meta storage.Meta
 	json.NewDecoder(resp.Body).Decode(&meta)
-	if meta.Name != "acme/greeting" || meta.Version != "0.1.0" || meta.Description != "demo package" {
+	if meta.Name != "acme/greeting" || meta.Version != "0.1.0" || meta.Description != "demo package" || !reflect.DeepEqual(meta.Dependencies, wantDeps) {
 		t.Fatalf("unexpected meta %+v", meta)
 	}
 
@@ -101,7 +123,7 @@ func TestPublishListDownloadRoundTrip(t *testing.T) {
 	var versions struct{ Versions []storage.Meta }
 	json.NewDecoder(resp.Body).Decode(&versions)
 	resp.Body.Close()
-	if len(versions.Versions) != 1 || versions.Versions[0].Version != "0.1.0" {
+	if len(versions.Versions) != 1 || versions.Versions[0].Version != "0.1.0" || !reflect.DeepEqual(versions.Versions[0].Dependencies, wantDeps) {
 		t.Fatalf("versions = %+v", versions)
 	}
 
@@ -127,12 +149,14 @@ func TestPublishRejectsBadInput(t *testing.T) {
 		want int
 	}{
 		"not gzip":       {"/v1/packages/acme/x/versions/0.1.0", []byte("nope"), http.StatusBadRequest},
-		"non-proto file": {"/v1/packages/acme/x/versions/0.1.0", makeTarball(t, entry{name: "evil.sh", body: "rm -rf"}), http.StatusBadRequest},
-		"traversal":      {"/v1/packages/acme/x/versions/0.1.0", makeTarball(t, entry{name: "../x.proto", body: "x"}), http.StatusBadRequest},
-		"symlink":        {"/v1/packages/acme/x/versions/0.1.0", makeTarball(t, entry{name: "x.proto", typ: tar.TypeSymlink}), http.StatusBadRequest},
-		"empty":          {"/v1/packages/acme/x/versions/0.1.0", makeTarball(t), http.StatusBadRequest},
-		"bad version":    {"/v1/packages/acme/x/versions/latest", makeTarball(t, entry{name: "x.proto", body: "x"}), http.StatusBadRequest},
-		"bad name":       {"/v1/packages/acme/1.0.0/versions/0.1.0", makeTarball(t, entry{name: "x.proto", body: "x"}), http.StatusBadRequest},
+		"non-proto file": {"/v1/packages/acme/x/versions/0.1.0", pkgTarball(t, "acme/x", "0.1.0", entry{name: "evil.sh", body: "rm -rf"}), http.StatusBadRequest},
+		"traversal":      {"/v1/packages/acme/x/versions/0.1.0", pkgTarball(t, "acme/x", "0.1.0", entry{name: "../x.proto", body: "x"}), http.StatusBadRequest},
+		"symlink":        {"/v1/packages/acme/x/versions/0.1.0", pkgTarball(t, "acme/x", "0.1.0", entry{name: "x.proto", typ: tar.TypeSymlink}), http.StatusBadRequest},
+		"no protos":      {"/v1/packages/acme/x/versions/0.1.0", pkgTarball(t, "acme/x", "0.1.0"), http.StatusBadRequest},
+		"bad version":    {"/v1/packages/acme/x/versions/latest", pkgTarball(t, "acme/x", "latest", entry{name: "x.proto", body: "x"}), http.StatusBadRequest},
+		"bad name":       {"/v1/packages/acme/1.0.0/versions/0.1.0", pkgTarball(t, "acme/1.0.0", "0.1.0", entry{name: "x.proto", body: "x"}), http.StatusBadRequest},
+		"no psr.json":    {"/v1/packages/acme/x/versions/0.1.0", makeTarball(t, entry{name: "x.proto", body: "x"}), http.StatusBadRequest},
+		"psr.json name":  {"/v1/packages/acme/x/versions/0.1.0", makeTarball(t, manifestEntry("acme/y", "0.1.0", "{}"), entry{name: "x.proto", body: "x"}), http.StatusBadRequest},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -170,9 +194,9 @@ func TestNotFoundRoutes(t *testing.T) {
 
 func TestListPackagesSummaries(t *testing.T) {
 	srv := newServer(t)
-	tarball := makeTarball(t, entry{name: "x.proto", body: `syntax = "proto3";`})
 	publish := func(name, version, desc string) {
 		t.Helper()
+		tarball := pkgTarball(t, name, version, entry{name: "x.proto", body: `syntax = "proto3";`})
 		req, _ := http.NewRequest(http.MethodPut, srv.URL+"/v1/packages/"+name+"/versions/"+version, bytes.NewReader(tarball))
 		req.Header.Set("X-PSR-Description", desc)
 		resp, err := http.DefaultClient.Do(req)
@@ -231,7 +255,7 @@ func TestListPackagesEmpty(t *testing.T) {
 func TestFilesEndpoints(t *testing.T) {
 	srv := newServer(t)
 	greeting := `syntax = "proto3";` + "\npackage acme.greeting.v1;\n"
-	tarball := makeTarball(t,
+	tarball := pkgTarball(t, "acme/greeting", "0.1.0",
 		entry{name: "acme/greeting/v1/greeting.proto", body: greeting},
 		// a directory named "versions" must not confuse routing
 		entry{name: "acme/versions/v1.proto", body: "syntax = \"proto3\";"},
@@ -274,6 +298,7 @@ func TestFilesEndpoints(t *testing.T) {
 		{"/files/acme/versions/v1.proto", `syntax = "proto3";`, http.StatusOK},
 		{"/files/empty.proto", "", http.StatusOK},
 		{"/files/acme/missing.proto", "", http.StatusNotFound},
+		{"/files/psr.json", "", http.StatusNotFound}, // served as metadata, not a file
 		{"/files/", "", http.StatusNotFound},
 		{"/other", "", http.StatusNotFound},
 	}
@@ -313,5 +338,52 @@ func TestFilesEndpoints(t *testing.T) {
 	req, _ := http.NewRequest(http.MethodPut, base+"/files/x.proto", bytes.NewReader(nil))
 	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != http.StatusMethodNotAllowed || resp.Header.Get("Allow") != "GET" {
 		t.Errorf("PUT file = %d allow=%q, want 405 GET", resp.StatusCode, resp.Header.Get("Allow"))
+	}
+}
+
+func TestValidateTarballErrors(t *testing.T) {
+	proto := entry{name: "x.proto", body: "x"}
+	withDeps := func(deps string) []byte {
+		return makeTarball(t, manifestEntry("acme/x", "0.1.0", deps), proto)
+	}
+	cases := map[string]struct {
+		tarball []byte
+		want    string
+	}{
+		"non-proto file":     {pkgTarball(t, "acme/x", "0.1.0", proto, entry{name: "evil.sh", body: "x"}), "only .proto files and a root psr.json"},
+		"nested psr.json":    {makeTarball(t, manifestEntry("acme/x", "0.1.0", "{}"), entry{name: "sub/psr.json", body: "{}"}, proto), `"sub/psr.json": only .proto files`},
+		"no psr.json":        {makeTarball(t, proto), "package has no psr.json"},
+		"no protos":          {pkgTarball(t, "acme/x", "0.1.0"), "no .proto files"},
+		"two psr.json":       {makeTarball(t, manifestEntry("acme/x", "0.1.0", "{}"), manifestEntry("acme/x", "0.1.0", "{}"), proto), "more than one psr.json"},
+		"not json":           {makeTarball(t, entry{name: ManifestFile, body: "nope"}, proto), "psr.json: invalid character"},
+		"trailing data":      {makeTarball(t, entry{name: ManifestFile, body: `{"name":"acme/x","version":"0.1.0","dependencies":{}} {}`}, proto), "unexpected data"},
+		"unknown field":      {makeTarball(t, entry{name: ManifestFile, body: `{"name":"acme/x","version":"0.1.0","dependencies":{},"generate":[]}`}, proto), `unknown field "generate"`},
+		"missing deps":       {makeTarball(t, entry{name: ManifestFile, body: `{"name":"acme/x","version":"0.1.0"}`}, proto), `"dependencies" is required`},
+		"null deps":          {withDeps("null"), `"dependencies" is required`},
+		"wrong name":         {makeTarball(t, manifestEntry("acme/y", "0.1.0", "{}"), proto), "describes acme/y@0.1.0, but is being published as acme/x@0.1.0"},
+		"wrong version":      {makeTarball(t, manifestEntry("acme/x", "0.2.0", "{}"), proto), "describes acme/x@0.2.0"},
+		"dep bad name":       {withDeps(`{"../evil":{"version":"1.0.0","sha256":"` + sumA + `"}}`), "invalid package name"},
+		"dep on itself":      {withDeps(`{"acme/x":{"version":"1.0.0","sha256":"` + sumA + `"}}`), "can't depend on itself"},
+		"dep range":          {withDeps(`{"acme/y":{"version":"^1.0.0","sha256":"` + sumA + `"}}`), "invalid version"},
+		"dep bad sha":        {withDeps(`{"acme/y":{"version":"1.0.0","sha256":"ABC"}}`), "sha256 must be 64 lowercase hex"},
+		"dep missing sha":    {withDeps(`{"acme/y":{"version":"1.0.0"}}`), "sha256 must be 64 lowercase hex"},
+		"dep bad registry":   {withDeps(`{"acme/y":{"version":"1.0.0","sha256":"` + sumA + `","registry":"ftp://x"}}`), "must be an http(s) URL"},
+		"oversized psr.json": {makeTarball(t, entry{name: ManifestFile, body: strings.Repeat(" ", maxManifestSize+1)}, proto), "psr.json exceeds"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := ValidateTarball(tc.tarball, "acme/x", "0.1.0")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+
+	m, err := ValidateTarball(withDeps(`{"acme/y":{"version":"1.0.0-rc.1","sha256":"`+sumA+`"}}`), "acme/x", "0.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]storage.Dependency{"acme/y": {Version: "1.0.0-rc.1", SHA256: sumA}}; !reflect.DeepEqual(m.Dependencies, want) {
+		t.Fatalf("dependencies = %+v", m.Dependencies)
 	}
 }

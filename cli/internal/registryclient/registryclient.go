@@ -45,11 +45,68 @@ func URL(explicit string) string {
 
 // VersionEndpoint returns <registry>/v1/packages/<name>/versions/<version>.
 func VersionEndpoint(registryURL, name, version string) (string, error) {
+	return endpoint(registryURL, "v1", "packages", name, "versions", version)
+}
+
+func endpoint(registryURL string, elem ...string) (string, error) {
 	base, err := url.Parse(strings.TrimRight(registryURL, "/"))
 	if err != nil || base.Scheme == "" || base.Host == "" {
 		return "", fmt.Errorf("invalid registry URL %q", registryURL)
 	}
-	return base.JoinPath("v1", "packages", name, "versions", version).String(), nil
+	return base.JoinPath(elem...).String(), nil
+}
+
+// Dependency is one entry of a published version's dependency set.
+type Dependency struct {
+	Version  string `json:"version"`
+	SHA256   string `json:"sha256"`
+	Registry string `json:"registry,omitempty"`
+}
+
+// VersionMeta is the registry's metadata for one published version.
+type VersionMeta struct {
+	Name         string                `json:"name"`
+	Version      string                `json:"version"`
+	SHA256       string                `json:"sha256"`
+	Dependencies map[string]Dependency `json:"dependencies"`
+}
+
+// GetVersion fetches name@version's metadata, returning an error wrapping
+// ErrNotFound if the registry doesn't have it.
+func GetVersion(ctx context.Context, registryURL, name, version string) (*VersionMeta, error) {
+	// The registry lists a package's versions at <name>/versions; there is no
+	// single-version metadata endpoint.
+	versions, err := endpoint(registryURL, "v1", "packages", name, "versions")
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, versions, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("contacting registry %s: %w", registryURL, err)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return nil, fmt.Errorf("%s@%s: %w %s", name, version, ErrNotFound, registryURL)
+	default:
+		return nil, fmt.Errorf("looking up %s@%s in %s: %s", name, version, registryURL, resp.Status)
+	}
+	var list struct{ Versions []VersionMeta }
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxDownload)).Decode(&list); err != nil {
+		return nil, fmt.Errorf("looking up %s@%s: decoding registry response: %w", name, version, err)
+	}
+	for _, v := range list.Versions {
+		if v.Version == version {
+			return &v, nil
+		}
+	}
+	return nil, fmt.Errorf("%s@%s: %w %s", name, version, ErrNotFound, registryURL)
 }
 
 // Download fetches name@version's tarball and verifies it against the sha256 the
@@ -92,8 +149,14 @@ func Download(ctx context.Context, registryURL, name, version string) ([]byte, s
 	return data, got, nil
 }
 
-// Extract unpacks a package tarball into destDir, accepting only regular .proto
-// files at clean relative paths so a malicious tarball can't write outside destDir.
+// ManifestFile is the generated metadata file at the root of every package tarball.
+// It describes the package (its dependencies) rather than being an importable file,
+// so it is not extracted.
+const ManifestFile = "psr.json"
+
+// Extract unpacks a package tarball's .proto files into destDir, accepting only
+// regular files at clean relative paths so a malicious tarball can't write outside
+// destDir. The root psr.json is skipped.
 func Extract(tarball []byte, destDir string) error {
 	gz, err := gzip.NewReader(bytes.NewReader(tarball))
 	if err != nil {
@@ -108,7 +171,7 @@ func Extract(tarball []byte, destDir string) error {
 		if err != nil {
 			return fmt.Errorf("reading tarball: %w", err)
 		}
-		if hdr.Typeflag == tar.TypeDir {
+		if hdr.Typeflag == tar.TypeDir || (hdr.Typeflag == tar.TypeReg && hdr.Name == ManifestFile) {
 			continue
 		}
 		n := hdr.Name
