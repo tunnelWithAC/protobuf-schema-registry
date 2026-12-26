@@ -114,6 +114,9 @@ func TestPublishListDownloadRoundTrip(t *testing.T) {
 	if resp.Header.Get("X-PSR-SHA256") != meta.SHA256 {
 		t.Fatalf("sha header mismatch")
 	}
+	if got, want := resp.Header.Get("Content-Disposition"), `attachment; filename="acme_greeting_0.1.0.tar.gz"`; got != want {
+		t.Fatalf("Content-Disposition = %q, want %q", got, want)
+	}
 }
 
 func TestPublishRejectsBadInput(t *testing.T) {

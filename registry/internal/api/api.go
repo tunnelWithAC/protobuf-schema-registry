@@ -256,6 +256,12 @@ func (s *Server) listVersions(w http.ResponseWriter, name string) {
 	writeJSON(w, http.StatusOK, map[string]any{"name": name, "versions": metas})
 }
 
+// TarballFilename is the download name for a version's tarball: slashes in the
+// package name become underscores, e.g. acme/greeting 0.1.0 → acme_greeting_0.1.0.tar.gz.
+func TarballFilename(name, version string) string {
+	return strings.ReplaceAll(name, "/", "_") + "_" + version + ".tar.gz"
+}
+
 func (s *Server) download(w http.ResponseWriter, name, version string) {
 	data, meta, err := s.store.Get(name, version)
 	if errors.Is(err, storage.ErrNotFound) {
@@ -267,6 +273,7 @@ func (s *Server) download(w http.ResponseWriter, name, version string) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", TarballFilename(name, version)))
 	w.Header().Set("X-PSR-SHA256", meta.SHA256)
 	w.Write(data)
 }

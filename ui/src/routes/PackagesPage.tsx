@@ -7,6 +7,7 @@ import { usePackages, versionsQuery } from '../api/queries'
 import type { PackageSummary } from '../api/types'
 import { Notice } from '../components/Notice'
 import { PageHeading } from '../components/PageHeading'
+import { Select } from '../components/Select'
 import { formatDate } from '../format'
 import { packageUrl } from './packagePath'
 
@@ -123,15 +124,15 @@ export function PackagesPage() {
           <label htmlFor="pkg-sort" className="text-[13px] font-medium text-muted">
             Sort by
           </label>
-          <select
+          <Select
             id="pkg-sort"
             value={sort}
             onChange={(e) => setParam('sort', e.target.value, 'name')}
-            className="h-11 w-full rounded-[10px] border border-field bg-surface px-3 text-ink"
+            className="h-11 rounded-[10px] border border-field bg-surface pl-3 text-ink"
           >
             <option value="name">Name</option>
             <option value="recent">Recently published</option>
-          </select>
+          </Select>
         </div>
       </div>
 

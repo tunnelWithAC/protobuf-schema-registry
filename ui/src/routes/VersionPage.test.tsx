@@ -56,7 +56,7 @@ describe('VersionPage', () => {
       '/packages/acme/greeting',
     )
     expect(document.title).toBe(
-      'acme/greeting/v1/greeting.proto · acme/greeting 0.1.0 · psr registry',
+      'acme/greeting/v1/greeting.proto · acme/greeting 0.1.0 · Protobuf Schema Registry',
     )
   })
 

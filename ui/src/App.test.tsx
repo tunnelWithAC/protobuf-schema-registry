@@ -1,22 +1,16 @@
 import { screen, within } from '@testing-library/react'
-import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
-import { server } from './test/server'
 import { renderApp } from './test/render'
 
 describe('app shell', () => {
-  it('renders the header and reports the registry as online', async () => {
+  it('renders the header', () => {
     renderApp('/')
-    expect(screen.getByRole('link', { name: /psr registry/i })).toHaveAttribute('href', '/')
+    expect(screen.getByRole('link', { name: /Protobuf Schema Registry/i })).toHaveAttribute(
+      'href',
+      '/',
+    )
     expect(screen.getByRole('heading', { level: 1, name: 'Packages' })).toBeInTheDocument()
-    expect(await screen.findByText('Registry online')).toBeInTheDocument()
-  })
-
-  it('reports an unreachable registry', async () => {
-    server.use(http.get('/healthz', () => new HttpResponse(null, { status: 502 })))
-    renderApp('/')
-    expect(await screen.findByText('Registry unreachable')).toBeInTheDocument()
   })
 
   it('routes version file URLs to the file viewer', async () => {

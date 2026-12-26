@@ -2,12 +2,13 @@ import { Download } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
 
-import { ApiError, tarballUrl } from '../api/client'
+import { ApiError, tarballFilename, tarballUrl } from '../api/client'
 import { useFiles, useVersions } from '../api/queries'
 import { Breadcrumbs } from '../components/Breadcrumbs'
 import { FileTree } from '../components/FileTree'
 import { Notice } from '../components/Notice'
 import { ProtoViewer } from '../components/ProtoViewer'
+import { Select } from '../components/Select'
 import { formatDate, shortHash } from '../format'
 import { compareVersions } from '../semver'
 import { fileUrl, packageUrl, versionUrl } from './packagePath'
@@ -32,7 +33,9 @@ export function VersionPage({ name, version, file }: Props) {
     { label: name, to: packageUrl(name), mono: true },
     { label: version, mono: true },
   ]
-  const title = <title>{`${file ? `${file} · ` : ''}${name} ${version} · psr registry`}</title>
+  const title = (
+    <title>{`${file ? `${file} · ` : ''}${name} ${version} · Protobuf Schema Registry`}</title>
+  )
 
   if (files.isPending) {
     return (
@@ -103,11 +106,11 @@ export function VersionPage({ name, version, file }: Props) {
             <label htmlFor="version-select" className="text-[13px] font-medium text-muted">
               Version
             </label>
-            <select
+            <Select
               id="version-select"
               value={version}
               onChange={(e) => switchVersion(e.target.value)}
-              className="h-9 rounded-lg border border-field bg-surface px-2.5 font-mono text-[13px] text-ink"
+              className="h-9 rounded-lg border border-field bg-surface pl-2.5 font-mono text-[13px] text-ink"
             >
               {sorted.length === 0 && <option value={version}>{version}</option>}
               {sorted.map((v, i) => (
@@ -116,7 +119,7 @@ export function VersionPage({ name, version, file }: Props) {
                   {i === 0 ? ' (latest)' : ''}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-4 text-[13px] text-muted">
@@ -132,7 +135,7 @@ export function VersionPage({ name, version, file }: Props) {
           )}
           <a
             href={tarballUrl(name, version)}
-            download
+            download={tarballFilename(name, version)}
             className="inline-flex items-center gap-1.5 font-medium no-underline"
           >
             <Download aria-hidden="true" className="size-4" />
