@@ -12,13 +12,13 @@ func TestPutGetList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.Put("acme/greeting", "0.1.0", "hello", []byte("tar-1")); err != nil {
+	if _, err := s.Put("acme/greeting", "0.1.0", Release{Description: "hello"}, []byte("tar-1")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Put("acme/greeting", "0.2.0", "", []byte("tar-2")); err != nil {
+	if _, err := s.Put("acme/greeting", "0.2.0", Release{}, []byte("tar-2")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Put("acme", "1.0.0", "", []byte("tar-3")); err != nil {
+	if _, err := s.Put("acme", "1.0.0", Release{}, []byte("tar-3")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -58,10 +58,10 @@ func TestPutGetList(t *testing.T) {
 
 func TestPutDuplicateIsRejected(t *testing.T) {
 	s, _ := NewFSStore(t.TempDir())
-	if _, err := s.Put("acme/greeting", "0.1.0", "", []byte("a")); err != nil {
+	if _, err := s.Put("acme/greeting", "0.1.0", Release{}, []byte("a")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Put("acme/greeting", "0.1.0", "", []byte("b")); !errors.Is(err, ErrExists) {
+	if _, err := s.Put("acme/greeting", "0.1.0", Release{}, []byte("b")); !errors.Is(err, ErrExists) {
 		t.Fatalf("expected ErrExists, got %v", err)
 	}
 	data, _, _ := s.Get("acme/greeting", "0.1.0")
@@ -109,7 +109,33 @@ func TestValidation(t *testing.T) {
 	}
 
 	s, _ := NewFSStore(t.TempDir())
-	if _, err := s.Put("../escape", "0.1.0", "", []byte("x")); err == nil {
+	if _, err := s.Put("../escape", "0.1.0", Release{}, []byte("x")); err == nil {
 		t.Fatal("Put accepted a traversal name")
+	}
+}
+
+func TestPutStoresDependencies(t *testing.T) {
+	s, err := NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := map[string]Dependency{"acme/greeting": {Version: "0.1.0", SHA256: "abc"}}
+	if _, err := s.Put("acme/hello", "0.1.0", Release{Dependencies: deps}, []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put("acme/none", "0.1.0", Release{}, []byte("b")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, meta, err := s.Get("acme/hello", "0.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(meta.Dependencies, deps) {
+		t.Fatalf("dependencies = %+v, want %+v", meta.Dependencies, deps)
+	}
+	_, meta, _ = s.Get("acme/none", "0.1.0")
+	if meta.Dependencies == nil || len(meta.Dependencies) != 0 {
+		t.Fatalf("no dependencies should be stored as an empty map, got %#v", meta.Dependencies)
 	}
 }

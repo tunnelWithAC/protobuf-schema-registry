@@ -33,12 +33,30 @@ type Meta struct {
 	SHA256      string    `json:"sha256"`
 	Size        int64     `json:"size"`
 	PublishedAt time.Time `json:"published_at"`
+	// Dependencies is the version's immutable dependency set, keyed by package name.
+	// It is always present ({} when there are none).
+	Dependencies map[string]Dependency `json:"dependencies"`
+}
+
+// Dependency pins a dependency to the exact published version a package was built
+// against. Registry is set only when the dependency comes from a different registry
+// than the package itself.
+type Dependency struct {
+	Version  string `json:"version"`
+	SHA256   string `json:"sha256"`
+	Registry string `json:"registry,omitempty"`
+}
+
+// Release is the publisher-supplied metadata stored alongside a new version.
+type Release struct {
+	Description  string
+	Dependencies map[string]Dependency
 }
 
 // Store is the storage backend the API layer depends on. FSStore is the only
 // implementation today; S3/database backends are tracked in issue #2.
 type Store interface {
-	Put(name, version, description string, tarball []byte) (Meta, error)
+	Put(name, version string, rel Release, tarball []byte) (Meta, error)
 	Get(name, version string) ([]byte, Meta, error)
 	List() ([]string, error)
 	ListVersions(name string) ([]Meta, error)
@@ -94,7 +112,7 @@ func (s *FSStore) pkgDir(name string) string {
 	return filepath.Join(s.root, "packages", filepath.FromSlash(name))
 }
 
-func (s *FSStore) Put(name, version, description string, tarball []byte) (Meta, error) {
+func (s *FSStore) Put(name, version string, rel Release, tarball []byte) (Meta, error) {
 	if err := ValidateName(name); err != nil {
 		return Meta{}, err
 	}
@@ -110,14 +128,19 @@ func (s *FSStore) Put(name, version, description string, tarball []byte) (Meta, 
 		return Meta{}, ErrExists
 	}
 
+	deps := rel.Dependencies
+	if deps == nil {
+		deps = map[string]Dependency{}
+	}
 	sum := sha256.Sum256(tarball)
 	meta := Meta{
-		Name:        name,
-		Version:     version,
-		Description: description,
-		SHA256:      hex.EncodeToString(sum[:]),
-		Size:        int64(len(tarball)),
-		PublishedAt: time.Now().UTC(),
+		Name:         name,
+		Version:      version,
+		Description:  rel.Description,
+		SHA256:       hex.EncodeToString(sum[:]),
+		Size:         int64(len(tarball)),
+		PublishedAt:  time.Now().UTC(),
+		Dependencies: deps,
 	}
 	metaJSON, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
