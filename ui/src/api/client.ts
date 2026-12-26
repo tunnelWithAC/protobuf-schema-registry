@@ -58,6 +58,11 @@ export function tarballUrl(name: string, version: string): string {
   return apiPath('v1', 'packages', name, 'versions', version)
 }
 
+/** Download name for a version's tarball, e.g. acme/greeting 0.1.0 → acme_greeting_0.1.0.tar.gz. */
+export function tarballFilename(name: string, version: string): string {
+  return `${name.replaceAll('/', '_')}_${version}.tar.gz`
+}
+
 export function listFiles(name: string, version: string, signal?: AbortSignal): Promise<FileList> {
   return getJSON(apiPath('v1', 'packages', name, 'versions', version, 'files'), signal)
 }

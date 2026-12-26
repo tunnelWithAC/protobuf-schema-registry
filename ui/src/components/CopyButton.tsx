@@ -38,8 +38,19 @@ export function CopyButton({ text, label = 'Copy', className = '' }: Props) {
       ) : (
         <Copy aria-hidden="true" className="size-4" />
       )}
-      <span aria-live="polite">
-        {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}
+      {/* Every label sits in the same grid cell, so the button is always as wide as the
+          longest one and does not resize (or push its neighbours) when the text changes. */}
+      <span className="grid">
+        {(['idle', 'copied', 'failed'] as const).map((s) => (
+          <span
+            key={s}
+            aria-live={s === state ? 'polite' : undefined}
+            aria-hidden={s === state ? undefined : true}
+            className={`[grid-area:1/1] ${s === state ? '' : 'invisible'}`}
+          >
+            {s === 'copied' ? 'Copied' : s === 'failed' ? 'Copy failed' : label}
+          </span>
+        ))}
       </span>
     </button>
   )

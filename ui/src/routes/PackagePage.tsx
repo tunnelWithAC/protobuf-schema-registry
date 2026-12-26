@@ -2,7 +2,7 @@ import { Download, FileCode } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 
-import { ApiError, tarballUrl } from '../api/client'
+import { ApiError, tarballFilename, tarballUrl } from '../api/client'
 import { useVersions } from '../api/queries'
 import type { VersionMeta } from '../api/types'
 import { Breadcrumbs } from '../components/Breadcrumbs'
@@ -35,7 +35,7 @@ export function PackagePage({ name }: { name: string }) {
   if (isPending) {
     return (
       <>
-        <title>{`${name} · psr registry`}</title>
+        <title>{`${name} · Protobuf Schema Registry`}</title>
         <Breadcrumbs items={crumbs} />
         <Notice role="status">Loading {name}…</Notice>
       </>
@@ -47,7 +47,7 @@ export function PackagePage({ name }: { name: string }) {
     const notFound = error ? error instanceof ApiError && error.status === 404 : true
     return (
       <>
-        <title>{`${name} · psr registry`}</title>
+        <title>{`${name} · Protobuf Schema Registry`}</title>
         <Breadcrumbs items={crumbs} />
         {notFound ? (
           <Notice>
@@ -82,7 +82,7 @@ export function PackagePage({ name }: { name: string }) {
 
   return (
     <>
-      <title>{`${name} · psr registry`}</title>
+      <title>{`${name} · Protobuf Schema Registry`}</title>
       <Breadcrumbs items={crumbs} />
 
       <div className="flex flex-col gap-2">
@@ -195,7 +195,7 @@ function VersionRow({ name, v, isLatest }: { name: string; v: VersionMeta; isLat
           </Link>
           <a
             href={tarballUrl(name, v.version)}
-            download
+            download={tarballFilename(name, v.version)}
             aria-label={`Download ${name} ${v.version}`}
             title="Download .tar.gz"
             className="inline-flex size-8 items-center justify-center rounded-md no-underline hover:bg-chip"
@@ -240,7 +240,7 @@ function UseThisPackage({ name, version }: { name: string; version: string }) {
         />
         <a
           href={tarballUrl(name, version)}
-          download
+          download={tarballFilename(name, version)}
           className="inline-flex min-h-11 flex-[1_1_auto] items-center justify-center gap-2 rounded-[10px] border border-field bg-surface px-4 font-semibold whitespace-nowrap text-ink no-underline hover:text-ink"
         >
           <Download aria-hidden="true" className="size-4" />

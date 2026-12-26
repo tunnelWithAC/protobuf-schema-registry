@@ -1,7 +1,5 @@
 import { Link, useLocation } from 'react-router'
 
-import { useHealth } from '../api/queries'
-
 const DOCS_URL = 'https://github.com/tunnelWithAC/protobuf-schema-registry#cli-psr'
 
 function Logo() {
@@ -16,21 +14,6 @@ function Logo() {
         strokeLinecap="round"
       />
     </svg>
-  )
-}
-
-function RegistryStatus() {
-  const { data: healthy, isPending } = useHealth()
-  const label = isPending ? 'Connecting…' : healthy ? 'Registry online' : 'Registry unreachable'
-  const dot = isPending ? 'bg-line' : healthy ? 'bg-ok' : 'bg-danger'
-  return (
-    <span
-      role="status"
-      className="inline-flex items-center gap-2 rounded-full border border-line px-2.5 py-1 text-xs text-muted"
-    >
-      <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
-      {label}
-    </span>
   )
 }
 
@@ -49,7 +32,9 @@ export function AppHeader() {
       <div className="mx-auto flex min-h-16 max-w-[1200px] flex-wrap items-center gap-x-7 gap-y-3 px-6 py-2.5">
         <Link to="/" className="flex items-center gap-2.5 text-ink no-underline hover:text-ink">
           <Logo />
-          <span className="font-display text-lg font-semibold tracking-tight">psr registry</span>
+          <span className="font-display text-lg font-semibold tracking-tight">
+            Protobuf Schema Registry
+          </span>
         </Link>
         <nav aria-label="Main" className="flex grow gap-1">
           <Link
@@ -66,7 +51,6 @@ export function AppHeader() {
             Docs
           </a>
         </nav>
-        <RegistryStatus />
       </div>
     </header>
   )

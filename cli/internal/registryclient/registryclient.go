@@ -1,4 +1,4 @@
-// Package registryclient talks to a psr registry server over its HTTP API.
+// Package registryclient talks to a PSR server over its HTTP API.
 package registryclient
 
 import (

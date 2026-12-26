@@ -33,19 +33,22 @@ describe('PackagePage', () => {
       'href',
       '/packages/acme/greeting/versions/0.1.0',
     )
-    expect(within(row).getByRole('link', { name: 'Download acme/greeting 0.1.0' })).toHaveAttribute(
-      'href',
-      '/v1/packages/acme/greeting/versions/0.1.0',
-    )
+    const download = within(row).getByRole('link', { name: 'Download acme/greeting 0.1.0' })
+    expect(download).toHaveAttribute('href', '/v1/packages/acme/greeting/versions/0.1.0')
+    expect(download).toHaveAttribute('download', 'acme_greeting_0.1.0.tar.gz')
 
     const use = screen.getByRole('region', { name: 'Use this package' })
     expect(use).toHaveTextContent('"acme/greeting" = { version = "0.1.0" }')
     expect(use).toHaveTextContent('psr build --registry http://localhost')
+    expect(within(use).getByRole('link', { name: 'Download .tar.gz' })).toHaveAttribute(
+      'download',
+      'acme_greeting_0.1.0.tar.gz',
+    )
 
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' })
     expect(within(crumbs).getByRole('link', { name: 'Packages' })).toHaveAttribute('href', '/')
     expect(within(crumbs).getByText('acme/greeting')).toHaveAttribute('aria-current', 'page')
-    expect(document.title).toBe('acme/greeting · psr registry')
+    expect(document.title).toBe('acme/greeting · Protobuf Schema Registry')
   })
 
   it('orders versions by semver and picks the highest as latest', async () => {
