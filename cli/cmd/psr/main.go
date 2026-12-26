@@ -150,11 +150,19 @@ func runPublish(args []string) error {
 	if err != nil {
 		return err
 	}
-	tarball, err := publish.Pack(m)
+	ctx := context.Background()
+	deps, warnings, err := publish.ResolveDependencies(ctx, m, registryURL)
 	if err != nil {
 		return err
 	}
-	res, err := publish.Publish(context.Background(), registryURL, m, tarball)
+	for _, w := range warnings {
+		fmt.Fprintln(os.Stderr, "psr: warning: "+w)
+	}
+	tarball, err := publish.Pack(m, deps)
+	if err != nil {
+		return err
+	}
+	res, err := publish.Publish(ctx, registryURL, m, deps, tarball)
 	if err != nil {
 		return err
 	}

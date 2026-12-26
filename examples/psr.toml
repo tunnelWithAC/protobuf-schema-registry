@@ -10,11 +10,13 @@ version     = "0.1.0"
 description = "Example protobuf package consumed by the psr CLI"
 proto_dir   = "proto"                # directory containing this package's own .proto files
 
-# Dependencies are either local paths or exact registry versions. Registry deps use
+# Dependencies are exact registry versions, local paths, or both. Registry deps use
 # --registry / $PSR_REGISTRY (default http://localhost:8080) unless they set `registry`.
+# A path + version dependency builds from the path but is published as that version;
+# a path-only dependency works locally but `psr publish` rejects it.
 # Version ranges aren't supported yet.
 [dependencies]
-"acme/common"  = { path = "../acme-common-proto" }                                     # local path dependency
+"acme/common"  = { path = "../acme-common-proto", version = "1.0.0" }                  # local path, published as 1.0.0
 "acme/billing" = { version = "2.0.0", registry = "https://registry.example.com" }      # registry dependency
 
 [[generate]]
