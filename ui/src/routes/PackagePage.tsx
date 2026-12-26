@@ -7,6 +7,7 @@ import { useVersions } from '../api/queries'
 import type { VersionMeta } from '../api/types'
 import { Breadcrumbs } from '../components/Breadcrumbs'
 import { CopyButton } from '../components/CopyButton'
+import { DependencyList } from '../components/DependencyList'
 import { Notice } from '../components/Notice'
 import { formatBytes, formatDate, formatDateTime, shortHash } from '../format'
 import { compareVersions } from '../semver'
@@ -140,6 +141,15 @@ export function PackagePage({ name }: { name: string }) {
 
         <aside className="flex min-w-0 flex-[1_1_360px] flex-col gap-6">
           <UseThisPackage name={name} version={latest.version} />
+          <section aria-labelledby="deps-h" className={`${card} flex flex-col gap-3 p-5`}>
+            <h2 id="deps-h" className="m-0 text-base font-semibold">
+              Dependencies{' '}
+              <span className="font-mono text-[13px] font-normal text-muted">
+                of {latest.version}
+              </span>
+            </h2>
+            <DependencyList dependencies={latest.dependencies} />
+          </section>
           <section aria-labelledby="details-h" className={`${card} flex flex-col gap-3 p-5`}>
             <h2 id="details-h" className="m-0 text-base font-semibold">
               Details
