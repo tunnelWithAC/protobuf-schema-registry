@@ -60,6 +60,29 @@ describe('VersionPage', () => {
     )
   })
 
+  it("lists the version's dependencies", async () => {
+    server.use(
+      http.get('/v1/packages/acme/hello-service/versions/0.1.0/files', () =>
+        HttpResponse.json({
+          name: 'acme/hello-service',
+          version: '0.1.0',
+          files: [{ path: 'acme/hello/v1/hello.proto', size: 10 }],
+        }),
+      ),
+      http.get(
+        '/v1/packages/acme/hello-service/versions/0.1.0/files/acme/hello/v1/hello.proto',
+        () => new HttpResponse('syntax = "proto3";'),
+      ),
+    )
+    renderApp('/packages/acme/hello-service/versions/0.1.0/files/acme/hello/v1/hello.proto')
+    const deps = await screen.findByRole('region', { name: 'Dependencies · 2' })
+    expect(within(deps).getByRole('link', { name: 'acme/greeting' })).toHaveAttribute(
+      'href',
+      '/packages/acme/greeting/versions/0.1.0',
+    )
+    expect(within(deps).getByText('other/types')).toBeInTheDocument()
+  })
+
   it('copies the file source', async () => {
     const user = userEvent.setup()
     renderApp(FILE_URL)

@@ -21,14 +21,29 @@ A companion CLI, `psr`, resolves protobuf package dependencies declared in a `ps
 manifest, generates code from them, and publishes packages to a registry. See [`examples/psr.toml`](examples/psr.toml) for
 the manifest format and `cli/` for the implementation.
 
-Dependencies are either local paths or exact versions fetched from a registry:
+Dependencies are exact versions fetched from a registry, local paths, or both:
 
 ```toml
 [dependencies]
-"acme/common"   = { path = "../acme-common-proto" }
 "acme/greeting" = { version = "0.1.0" }                              # default registry
 "acme/billing"  = { version = "2.0.0", registry = "https://..." }    # explicit registry
+"acme/common"   = { path = "../acme-common-proto", version = "1.0.0" } # build from path, publish as 1.0.0
+"acme/scratch"  = { path = "../scratch-proto" }                      # local only: can't be published
 ```
+
+**Dependencies are part of a published version.** `psr publish` writes a generated
+`psr.json` into the package tarball recording every dependency's exact version and
+sha256 (and its `registry`, only when set explicitly). Because it's inside the tarball,
+the version's checksum covers it, so changing a dependency (adding, removing or
+re-pinning one) means publishing a new version. Before uploading, `psr publish`:
+
+- rejects path-only dependencies, which consumers couldn't resolve;
+- checks each dependency's version is published in the registry it resolves from (its own
+  `registry`, otherwise the publish target), and fails with "publish it first" if not;
+- for `path` + `version` dependencies, warns if the local files differ from the published
+  version (local builds use the path; the package is published against the version);
+- if the version already exists with different dependencies, says what changed and asks
+  for a version bump.
 
 Registry versions are immutable, so once a version is cached `install`/`build` reuse it
 without contacting the registry (and work offline). Version ranges and a lockfile are not
@@ -75,11 +90,11 @@ Registry HTTP API:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `PUT`  | `/v1/packages/{name}/versions/{version}` | Publish a gzipped tarball of `.proto` files (`X-PSR-Description` header optional). `409` if the version exists. |
+| `PUT`  | `/v1/packages/{name}/versions/{version}` | Publish a gzipped tarball of `.proto` files plus a root `psr.json` (name, version and `dependencies`; required). `X-PSR-Description` header optional. `400` if invalid, `409` if the version exists. |
 | `GET`  | `/v1/packages` | List packages with their latest version (highest semver), description, version count and last-published time. |
-| `GET`  | `/v1/packages/{name}/versions` | List versions with metadata (sha256, size, published_at). |
+| `GET`  | `/v1/packages/{name}/versions` | List versions with metadata (sha256, size, published_at, dependencies). |
 | `GET`  | `/v1/packages/{name}/versions/{version}` | Download the package tarball. |
-| `GET`  | `/v1/packages/{name}/versions/{version}/files` | List the files in a version (path and size). |
+| `GET`  | `/v1/packages/{name}/versions/{version}/files` | List the `.proto` files in a version (path and size); `psr.json` is served as metadata instead. |
 | `GET`  | `/v1/packages/{name}/versions/{version}/files/{path}` | Get one file's contents as `text/plain`. |
 | `GET`  | `/healthz` | Health check. |
 

@@ -262,18 +262,39 @@ description = "a decorative description"
 	}
 }
 
-func TestLoad_RejectsMixedPathAndVersion(t *testing.T) {
+func TestLoad_AcceptsPathAndVersion(t *testing.T) {
 	dir := t.TempDir()
 	path := writeManifest(t, dir, `
 [package]
 name = "example-service"
 
 [dependencies]
-"acme/common" = { path = "../local-proto", version = "1.0" }
+"acme/common" = { path = "../local-proto", version = "1.0.0" }
+"acme/other"  = { path = "../other", version = "2.0.0", registry = "https://registry.example.com" }
 `)
 
-	if _, err := Load(path); err == nil {
-		t.Fatal("Load() error = nil, want error for dependency with both path and version")
+	m, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	// Local installs use the path; the version is what gets published.
+	if dep := m.Dependencies["acme/common"]; dep.IsRegistry() || dep.Path != "../local-proto" || dep.Version != "1.0.0" {
+		t.Errorf("acme/common = %+v, want a path dependency that also pins 1.0.0", dep)
+	}
+}
+
+func TestLoad_RejectsBadPathAndVersion(t *testing.T) {
+	cases := map[string]string{
+		"partial version":          `"acme/x" = { path = "../x", version = "1.0" }`,
+		"registry without version": `"acme/x" = { path = "../x", registry = "https://registry.example.com" }`,
+	}
+	for name, dep := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := writeManifest(t, t.TempDir(), "[dependencies]\n"+dep+"\n")
+			if _, err := Load(path); err == nil {
+				t.Fatal("Load() error = nil, want error")
+			}
+		})
 	}
 }
 

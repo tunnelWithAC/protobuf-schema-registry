@@ -30,16 +30,49 @@ type Result struct {
 	Size    int64  `json:"size"`
 }
 
-// Pack bundles every .proto file under the manifest's proto_dir into a gzipped
-// tarball, with paths relative to proto_dir so they match import paths.
-func Pack(m *manifest.Manifest) ([]byte, error) {
+// PackageManifest is the content of psr.json, the generated metadata file at the
+// root of every package tarball. Being inside the tarball, it is covered by the
+// version's sha256, so a version's dependencies are as immutable as its files.
+// It deliberately excludes local-only settings from psr.toml (generate targets,
+// proto_dir, dependency paths).
+type PackageManifest struct {
+	Name         string                               `json:"name"`
+	Version      string                               `json:"version"`
+	Dependencies map[string]registryclient.Dependency `json:"dependencies"`
+}
+
+// EncodeManifest renders psr.json deterministically: encoding/json sorts map keys,
+// so the same inputs always produce the same bytes (and the same tarball).
+func EncodeManifest(m *manifest.Manifest, deps map[string]registryclient.Dependency) ([]byte, error) {
+	if deps == nil {
+		deps = map[string]registryclient.Dependency{}
+	}
+	data, err := json.MarshalIndent(PackageManifest{Name: m.Package.Name, Version: m.Package.Version, Dependencies: deps}, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+// Pack bundles a generated psr.json recording deps, plus every .proto file under the
+// manifest's proto_dir (paths relative to proto_dir so they match import paths),
+// into a gzipped tarball.
+func Pack(m *manifest.Manifest, deps map[string]registryclient.Dependency) ([]byte, error) {
 	root := m.ProtoDir()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
 
+	manifestJSON, err := EncodeManifest(m, deps)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeEntry(tw, registryclient.ManifestFile, manifestJSON); err != nil {
+		return nil, err
+	}
+
 	count := 0
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -54,17 +87,7 @@ func Pack(m *manifest.Manifest) ([]byte, error) {
 		if err != nil {
 			return err
 		}
-		hdr := &tar.Header{
-			Name:     filepath.ToSlash(rel),
-			Mode:     0o644,
-			Size:     int64(len(data)),
-			ModTime:  time.Unix(0, 0), // deterministic tarballs for identical sources
-			Typeflag: tar.TypeReg,
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			return err
-		}
-		if _, err := tw.Write(data); err != nil {
+		if err := writeEntry(tw, filepath.ToSlash(rel), data); err != nil {
 			return err
 		}
 		count++
@@ -85,8 +108,25 @@ func Pack(m *manifest.Manifest) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+func writeEntry(tw *tar.Writer, name string, data []byte) error {
+	hdr := &tar.Header{
+		Name:     name,
+		Mode:     0o644,
+		Size:     int64(len(data)),
+		ModTime:  time.Unix(0, 0), // deterministic tarballs for identical sources
+		Typeflag: tar.TypeReg,
+	}
+	if err := tw.WriteHeader(hdr); err != nil {
+		return err
+	}
+	_, err := tw.Write(data)
+	return err
+}
+
 // Publish uploads tarball as m's package name@version to the registry at registryURL.
-func Publish(ctx context.Context, registryURL string, m *manifest.Manifest, tarball []byte) (*Result, error) {
+// deps are the dependencies packed into tarball's psr.json; if the version is already
+// published, they are compared with the published ones to explain the conflict.
+func Publish(ctx context.Context, registryURL string, m *manifest.Manifest, deps map[string]registryclient.Dependency, tarball []byte) (*Result, error) {
 	if m.Package.Name == "" || m.Package.Version == "" {
 		return nil, errors.New("publishing requires [package] name and version in psr.toml")
 	}
@@ -119,11 +159,25 @@ func Publish(ctx context.Context, registryURL string, m *manifest.Manifest, tarb
 		}
 		return &r, nil
 	case resp.StatusCode == http.StatusConflict:
-		return nil, fmt.Errorf("%s@%s: %w (bump package.version in psr.toml)", m.Package.Name, m.Package.Version, ErrAlreadyPublished)
+		return nil, conflictError(ctx, registryURL, m, deps)
 	default:
 		if msg := registryclient.ErrorMessage(body); msg != "" {
 			return nil, fmt.Errorf("registry rejected publish (%s): %s", resp.Status, msg)
 		}
 		return nil, fmt.Errorf("registry rejected publish: %s", resp.Status)
 	}
+}
+
+// conflictError explains a 409: when the published version's dependencies differ from
+// the local ones, it names the change, since a dependency change needs a new version.
+func conflictError(ctx context.Context, registryURL string, m *manifest.Manifest, deps map[string]registryclient.Dependency) error {
+	ref := m.Package.Name + "@" + m.Package.Version
+	published, err := registryclient.GetVersion(ctx, registryURL, m.Package.Name, m.Package.Version)
+	if err == nil {
+		if diff := diffDependencies(published.Dependencies, deps); diff != "" {
+			return fmt.Errorf("%s: %w with %s; dependencies changed (%s), bump [package].version in psr.toml",
+				ref, ErrAlreadyPublished, describeDependencies(published.Dependencies), diff)
+		}
+	}
+	return fmt.Errorf("%s: %w (bump [package].version in psr.toml)", ref, ErrAlreadyPublished)
 }

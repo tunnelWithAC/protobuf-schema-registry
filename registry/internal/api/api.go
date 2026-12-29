@@ -217,8 +217,9 @@ func (s *Server) getFile(w http.ResponseWriter, name, version, filePath string) 
 	w.Write(content)
 }
 
-// walkTarball calls fn for each regular file in a stored package tarball until fn
-// returns true. Stored tarballs were checked by ValidateTarball on upload.
+// walkTarball calls fn for each .proto file in a stored package tarball until fn
+// returns true. psr.json is skipped: its content is served as version metadata.
+// Stored tarballs were checked by ValidateTarball on upload.
 func walkTarball(data []byte, fn func(*tar.Header, io.Reader) (bool, error)) error {
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
@@ -233,7 +234,7 @@ func walkTarball(data []byte, fn func(*tar.Header, io.Reader) (bool, error)) err
 		if err != nil {
 			return fmt.Errorf("reading stored package: %w", err)
 		}
-		if hdr.Typeflag != tar.TypeReg {
+		if hdr.Typeflag != tar.TypeReg || hdr.Name == ManifestFile {
 			continue
 		}
 		done, err := fn(hdr, tr)
@@ -292,11 +293,13 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request, name, version s
 		writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("package exceeds %d bytes", MaxPackageSize))
 		return
 	}
-	if err := ValidateTarball(body); err != nil {
+	manifest, err := ValidateTarball(body, name, version)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	meta, err := s.store.Put(name, version, r.Header.Get("X-PSR-Description"), body)
+	rel := storage.Release{Description: r.Header.Get("X-PSR-Description"), Dependencies: manifest.Dependencies}
+	meta, err := s.store.Put(name, version, rel, body)
 	if errors.Is(err, storage.ErrExists) {
 		writeError(w, http.StatusConflict, fmt.Errorf("%s@%s is already published; versions are immutable", name, version))
 		return
@@ -308,47 +311,70 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request, name, version s
 	writeJSON(w, http.StatusCreated, meta)
 }
 
-// ValidateTarball checks an upload is a gzipped tar containing only regular .proto
-// files at clean relative paths, and at least one of them.
-func ValidateTarball(data []byte) error {
+// ValidateTarball checks an upload is a gzipped tar containing a valid psr.json for
+// name@version at its root plus at least one .proto file, with every entry a regular
+// file at a clean relative path. It returns the parsed psr.json.
+func ValidateTarball(data []byte, name, version string) (*PackageManifest, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
-		return fmt.Errorf("package must be a gzipped tarball: %w", err)
+		return nil, fmt.Errorf("package must be a gzipped tarball: %w", err)
 	}
 	tr := tar.NewReader(gz)
-	var total int64
-	protos := 0
+	var (
+		total    int64
+		protos   int
+		manifest *PackageManifest
+	)
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("reading tarball: %w", err)
+			return nil, fmt.Errorf("reading tarball: %w", err)
 		}
 		if hdr.Typeflag == tar.TypeDir {
 			continue
 		}
 		if hdr.Typeflag != tar.TypeReg {
-			return fmt.Errorf("tarball entry %q: only regular files are allowed", hdr.Name)
+			return nil, fmt.Errorf("tarball entry %q: only regular files are allowed", hdr.Name)
 		}
 		n := hdr.Name
 		if n != path.Clean(n) || path.IsAbs(n) || n == ".." || strings.HasPrefix(n, "../") || strings.Contains(n, `\`) {
-			return fmt.Errorf("tarball entry %q: must be a clean relative path", n)
-		}
-		if path.Ext(n) != ".proto" {
-			return fmt.Errorf("tarball entry %q: only .proto files are allowed", n)
+			return nil, fmt.Errorf("tarball entry %q: must be a clean relative path", n)
 		}
 		total += hdr.Size
 		if total > maxUnpackedSize {
-			return fmt.Errorf("unpacked package exceeds %d bytes", maxUnpackedSize)
+			return nil, fmt.Errorf("unpacked package exceeds %d bytes", maxUnpackedSize)
 		}
-		protos++
+		switch {
+		case n == ManifestFile:
+			if manifest != nil {
+				return nil, fmt.Errorf("tarball contains more than one %s", ManifestFile)
+			}
+			if hdr.Size > maxManifestSize {
+				return nil, fmt.Errorf("%s exceeds %d bytes", ManifestFile, maxManifestSize)
+			}
+			raw, err := io.ReadAll(io.LimitReader(tr, maxManifestSize))
+			if err != nil {
+				return nil, fmt.Errorf("reading %s: %w", ManifestFile, err)
+			}
+			if manifest, err = parseManifest(raw, name, version); err != nil {
+				return nil, err
+			}
+		case path.Ext(n) == ".proto":
+			protos++
+		default:
+			return nil, fmt.Errorf("tarball entry %q: only .proto files and a root %s are allowed", n, ManifestFile)
+		}
 	}
 	if protos == 0 {
-		return errors.New("package contains no .proto files")
+		return nil, errors.New("package contains no .proto files")
 	}
-	return nil
+	if manifest == nil {
+		return nil, fmt.Errorf("package has no %s; publish it with an up-to-date psr CLI", ManifestFile)
+	}
+	return manifest, nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

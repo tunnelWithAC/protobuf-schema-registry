@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { ApiError, tarballFilename, tarballUrl } from '../api/client'
 import { useFiles, useVersions } from '../api/queries'
 import { Breadcrumbs } from '../components/Breadcrumbs'
+import { DependencyList } from '../components/DependencyList'
 import { FileTree } from '../components/FileTree'
 import { Notice } from '../components/Notice'
 import { ProtoViewer } from '../components/ProtoViewer'
@@ -167,8 +168,24 @@ export function VersionPage({ name, version, file }: Props) {
       </nav>
 
       <div className="flex flex-wrap items-start gap-6">
-        <div className="min-w-0 flex-[1_1_240px]">
+        <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-4">
           <FileTree name={name} version={version} files={list} current={file} />
+          {meta && (
+            <section
+              aria-labelledby="deps-h"
+              className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 pb-4"
+            >
+              <h2
+                id="deps-h"
+                className="m-0 px-2 pt-1 pb-1 text-xs font-semibold tracking-[0.04em] text-muted uppercase"
+              >
+                Dependencies · {Object.keys(meta.dependencies).length}
+              </h2>
+              <div className="px-2">
+                <DependencyList dependencies={meta.dependencies} />
+              </div>
+            </section>
+          )}
         </div>
         {file && entry ? (
           <ProtoViewer
