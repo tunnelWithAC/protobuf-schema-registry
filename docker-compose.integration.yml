@@ -1,0 +1,10 @@
+# Throwaway registry for `make integration-test`. Run it as its own compose project
+# (-p psr-integration) so it never touches the `make up` stack or its data volume.
+# There is deliberately no volume: data lives in the container and is removed by
+# `down`, so every run starts from an empty registry.
+services:
+  registry:
+    build: ./registry
+    image: psr-registry:integration
+    ports:
+      - "${PSR_INTEGRATION_PORT:-18080}:8080"
