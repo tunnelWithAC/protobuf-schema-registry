@@ -77,6 +77,7 @@ make list        # list packages with their latest version
 make down        # stop the registry; published packages persist in a Docker volume
 make reset       # stop and delete all published packages
 make test        # run CLI, registry and UI tests
+make integration-test  # run API integration tests against a throwaway registry
 make help        # all targets
 ```
 
@@ -99,6 +100,26 @@ Registry HTTP API:
 | `GET`  | `/healthz` | Health check. |
 
 Package names may contain `/` (e.g. `acme/greeting`).
+
+### Integration tests
+
+`make integration-test` checks the registry API black-box, as it ships. It builds the
+registry image, starts it as a separate compose project (`psr-integration`, defined in
+`docker-compose.integration.yml`) on port `18080`, runs the Go suite in
+`tests/integration/` against it over HTTP, then removes it. The throwaway registry has no
+volume, so every run starts empty, and your `make up` stack and its data are never
+touched. Both can run at the same time.
+
+- `INTEGRATION_PORT=19090 make integration-test` uses another port.
+- `KEEP=1 make integration-test` leaves the registry running for debugging; remove it
+  with `make integration-down`.
+- On failure the target prints the registry's logs before tearing down.
+- To run the suite against any registry: `cd tests/integration && PSR_INTEGRATION_URL=http://host:port go test -count=1 ./...`.
+  Package names are unique per run (`it-<timestamp>/...`), but published versions can't
+  be deleted, so the test packages stay in that registry. Without the variable the suite
+  skips.
+
+Running these in CI is tracked in [#21](../../issues/21).
 
 ## Registry UI
 
